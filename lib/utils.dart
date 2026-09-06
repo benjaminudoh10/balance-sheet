@@ -48,6 +48,13 @@ String formatAmount(int kobo) {
 /// How a single ledger row should read: entered currency only ([Transaction.entryAmountMinor]).
 String formatTransactionDisplayAmount(Transaction t) {
   final CurrencyController c = Get.find<CurrencyController>();
+  final String entryCode = t.entryCurrencyCode.trim().toUpperCase();
+  if (entryCode.isNotEmpty) {
+    return formatMinorUnits(
+      t.entryAmountMinor,
+      entryCode,
+    );
+  }
   if (t.entryIsFcy) {
     return formatMinorUnits(t.entryAmountMinor, c.fcyCode.value);
   }

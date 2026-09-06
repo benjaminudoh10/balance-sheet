@@ -5,7 +5,9 @@ import 'package:balance_sheet/controllers/budget_controller.dart';
 import 'package:balance_sheet/controllers/insights_controller.dart';
 import 'package:balance_sheet/controllers/report_controller.dart';
 import 'package:balance_sheet/database/operations.dart' as db;
+import 'package:balance_sheet/database/fx_rate_operations.dart' as fx_db;
 import 'package:balance_sheet/services/budget_completion_notifier.dart';
+import 'package:balance_sheet/services/fx_sync_service.dart';
 import 'package:balance_sheet/models/contact.dart';
 import 'package:balance_sheet/models/transaction.dart';
 import 'package:balance_sheet/enums.dart';
@@ -25,6 +27,10 @@ class TransactionController extends GetxController {
   /// When true, the amount field is in FCY; [amount] stays LCY minor (canonical).
   final RxBool amountEntryIsFcy = false.obs;
   final RxInt entryAmountMinor = 0.obs;
+  final RxString amountEntryCurrencyCode = ''.obs;
+  final RxnDouble amountEntryRateToLcy = RxnDouble();
+  final RxnInt amountEntryRateAsOfMs = RxnInt();
+  final RxString amountEntryRateSource = ''.obs;
 
   RxInt total = 0.obs;
   RxInt todaysExpense = 0.obs;
@@ -40,6 +46,8 @@ class TransactionController extends GetxController {
   @override
   void onInit() {
     contact.value = Contact(name: '');
+    final CurrencyController c = Get.find<CurrencyController>();
+    amountEntryCurrencyCode.value = c.lcyCode.value;
     super.onInit();
   }
 
@@ -115,6 +123,11 @@ class TransactionController extends GetxController {
       contactId: transaction.contactId,
       entryIsFcy: transaction.entryIsFcy,
       entryAmountMinor: transaction.entryAmountMinor,
+      entryCurrencyCode: transaction.entryCurrencyCode,
+      appliedRateToLcy: transaction.appliedRateToLcy,
+      rateAsOfMs: transaction.rateAsOfMs,
+      rateSource: transaction.rateSource,
+      rateInferred: transaction.rateInferred,
       tags: previousTransaction.tags,
     );
 
@@ -351,12 +364,17 @@ class TransactionController extends GetxController {
   }
 
   resetFieldValues() {
+    final CurrencyController c = Get.find<CurrencyController>();
     description.value = "";
     descController.value.text = "";
     amount.value = 0;
     amountController.value.text = "0.00";
     amountEntryIsFcy.value = false;
     entryAmountMinor.value = 0;
+    amountEntryCurrencyCode.value = c.lcyCode.value;
+    amountEntryRateToLcy.value = null;
+    amountEntryRateAsOfMs.value = null;
+    amountEntryRateSource.value = '';
     entryDateTime.value = DateTime.now();
     resetContact();
   }
@@ -378,10 +396,22 @@ class TransactionController extends GetxController {
     final int minor = (d * 1000).floor() ~/ 10;
     entryAmountMinor.value = minor;
     final CurrencyController c = Get.find<CurrencyController>();
-    if (amountEntryIsFcy.value) {
+    final String lcy = c.lcyCode.value.trim().toUpperCase();
+    final String fcy = c.fcyCode.value.trim().toUpperCase();
+    final String entryCode = amountEntryCurrencyCode.value.trim().toUpperCase();
+    if (entryCode == lcy || entryCode.isEmpty) {
+      amountEntryIsFcy.value = false;
+      amount.value = minor;
+      return;
+    }
+
+    amountEntryIsFcy.value = true;
+    if (entryCode == fcy) {
       amount.value = c.lcyMinorFromFcyMinor(minor);
     } else {
-      amount.value = minor;
+      final double? snap = amountEntryRateToLcy.value;
+      final double rate = (snap != null && snap > 0) ? snap : c.rate.value;
+      amount.value = (minor * rate).round();
     }
   }
 
@@ -393,13 +423,95 @@ class TransactionController extends GetxController {
       amountEntryIsFcy.value = false;
       amount.value = lcy;
       entryAmountMinor.value = lcy;
+      amountEntryCurrencyCode.value = c.lcyCode.value;
+      amountEntryRateToLcy.value = 1.0;
+      amountEntryRateSource.value = 'identity';
+      amountEntryRateAsOfMs.value = entryDateTime.value.millisecondsSinceEpoch;
       amountController.value.text = (lcy / 100).toStringAsFixed(2);
     } else {
       final int fcy = c.fcyMinorFromLcyMinor(curMinor);
       amountEntryIsFcy.value = true;
       amount.value = curMinor;
       entryAmountMinor.value = fcy;
+      amountEntryCurrencyCode.value = c.fcyCode.value;
+      amountEntryRateToLcy.value = c.rate.value;
+      amountEntryRateSource.value = 'manual_settings_rate';
+      amountEntryRateAsOfMs.value = entryDateTime.value.millisecondsSinceEpoch;
       amountController.value.text = (fcy / 100).toStringAsFixed(2);
     }
+  }
+
+  void setEntryCurrencyCode(
+    String code, {
+    double? rateToLcy,
+    int? rateAsOfMs,
+    String? rateSource,
+  }) {
+    final CurrencyController c = Get.find<CurrencyController>();
+    final String entryCode = code.trim().toUpperCase();
+    if (entryCode.isEmpty) return;
+
+    amountEntryCurrencyCode.value = entryCode;
+    final String lcy = c.lcyCode.value.trim().toUpperCase();
+    final String fcy = c.fcyCode.value.trim().toUpperCase();
+    amountEntryIsFcy.value = entryCode != lcy;
+
+    if (entryCode == lcy) {
+      amountEntryRateToLcy.value = 1.0;
+      amountEntryRateSource.value = 'identity';
+    } else if (entryCode == fcy) {
+      amountEntryRateToLcy.value = c.rate.value;
+      amountEntryRateSource.value = 'manual_settings_rate';
+    } else {
+      amountEntryRateToLcy.value = rateToLcy;
+      amountEntryRateSource.value = (rateSource ?? '').trim();
+    }
+
+    amountEntryRateAsOfMs.value =
+        rateAsOfMs ?? entryDateTime.value.millisecondsSinceEpoch;
+  }
+
+  Future<bool> switchEntryCurrencyCode(String code) async {
+    final CurrencyController c = Get.find<CurrencyController>();
+    final String target = code.trim().toUpperCase();
+    if (!CurrencyController.isValidCurrencyCode(target)) return false;
+
+    final String lcy = c.lcyCode.value.trim().toUpperCase();
+    final String fcy = c.fcyCode.value.trim().toUpperCase();
+    double? rateToLcy;
+    String rateSource = '';
+
+    if (target == lcy) {
+      rateToLcy = 1.0;
+      rateSource = 'identity';
+    } else if (target == fcy) {
+      rateToLcy = c.rate.value;
+      rateSource = 'manual_settings_rate';
+    } else {
+      rateToLcy = await fx_db.getLatestFxRate(baseCode: target, quoteCode: lcy);
+      rateToLcy ??= await FxSyncService.fetchAndStorePairRate(
+        baseCode: target,
+        quoteCode: lcy,
+      );
+      if (rateToLcy == null || rateToLcy <= 0) {
+        return false;
+      }
+      rateSource = 'cached_or_fetched_rate';
+    }
+
+    final int canonicalLcy = amount.value;
+    final int nextEntryMinor = target == lcy
+        ? canonicalLcy
+        : (canonicalLcy / (rateToLcy <= 0 ? 1 : rateToLcy)).round();
+
+    setEntryCurrencyCode(
+      target,
+      rateToLcy: rateToLcy,
+      rateAsOfMs: entryDateTime.value.millisecondsSinceEpoch,
+      rateSource: rateSource,
+    );
+    entryAmountMinor.value = nextEntryMinor;
+    amountController.value.text = (nextEntryMinor / 100).toStringAsFixed(2);
+    return true;
   }
 }

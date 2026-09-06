@@ -12,6 +12,11 @@ class Transaction {
     required this.contactId,
     this.entryIsFcy = false,
     this.entryAmountMinor = 0,
+    this.entryCurrencyCode = '',
+    this.appliedRateToLcy,
+    this.rateAsOfMs,
+    this.rateSource = '',
+    this.rateInferred = false,
     this.deletedAt,
     this.tags = const [],
   });
@@ -37,6 +42,21 @@ class Transaction {
   /// Minor units in the **entry** currency (LCY or FCY) for display on line items.
   final int entryAmountMinor;
 
+  /// ISO-like code for the entered currency (e.g. `USD`, `KES`, `NGN`).
+  final String entryCurrencyCode;
+
+  /// Snapshot rate used at save-time to convert entry amount into canonical LCY.
+  final double? appliedRateToLcy;
+
+  /// Timestamp (ms) when [appliedRateToLcy] was sourced.
+  final int? rateAsOfMs;
+
+  /// Provider/source identifier (manual/settings/api provider key).
+  final String rateSource;
+
+  /// True when rate/code was inferred for legacy data.
+  final bool rateInferred;
+
   /// Timestamp in milliseconds when the transaction was moved to trash.
   /// Null if the transaction is active.
   final DateTime? deletedAt;
@@ -54,6 +74,11 @@ class Transaction {
       "contactId": contactId,
       "entryCurrency": entryIsFcy ? "fcy" : "lcy",
       "entryAmount": entryAmountMinor,
+      "entryCurrencyCode": entryCurrencyCode,
+      "appliedRateToLcy": appliedRateToLcy,
+      "rateAsOfMs": rateAsOfMs,
+      "rateSource": rateSource,
+      "rateInferred": rateInferred ? 1 : 0,
       "deletedAt": deletedAt?.millisecondsSinceEpoch,
       "tags": tags.map((t) => t.toJson()).toList(),
     };
@@ -70,6 +95,22 @@ class Transaction {
     final String? ec = data['entryCurrency'] as String?;
     final bool isFcy = ec == 'fcy';
     final int rawEntry = data['entryAmount'] as int? ?? 0;
+    final String entryCode =
+        (data['entryCurrencyCode'] as String? ?? '').trim();
+    final Object? rawRate = data['appliedRateToLcy'];
+    final double? appliedRate = rawRate is num
+        ? rawRate.toDouble()
+        : (rawRate is String ? double.tryParse(rawRate) : null);
+    final int? rateAsOfMs = data['rateAsOfMs'] is int
+        ? data['rateAsOfMs'] as int
+        : (data['rateAsOfMs'] is num
+            ? (data['rateAsOfMs'] as num).toInt()
+            : int.tryParse('${data['rateAsOfMs'] ?? ''}'));
+    final String source = (data['rateSource'] as String? ?? '').trim();
+    final Object? rawInferred = data['rateInferred'];
+    final bool inferred = rawInferred == true ||
+        rawInferred == 1 ||
+        '$rawInferred'.toLowerCase() == 'true';
 
     final int? rawDeletedAt = data['deletedAt'] as int?;
 
@@ -90,6 +131,11 @@ class Transaction {
       contactId: contactId,
       entryIsFcy: isFcy,
       entryAmountMinor: isFcy ? rawEntry : amount,
+      entryCurrencyCode: entryCode,
+      appliedRateToLcy: appliedRate,
+      rateAsOfMs: rateAsOfMs,
+      rateSource: source,
+      rateInferred: inferred,
       deletedAt: rawDeletedAt != null
           ? DateTime.fromMillisecondsSinceEpoch(rawDeletedAt)
           : null,

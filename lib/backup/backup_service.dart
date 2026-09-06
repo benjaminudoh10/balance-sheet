@@ -91,6 +91,10 @@ class BackupService {
       INNER JOIN ${DBConstants.TRANSACTION} t ON tt.transaction_id = t.id
       INNER JOIN ${DBConstants.TAG} tg ON tt.tag_id = tg.id
     ''');
+    final List<Map<String, dynamic>> fxRateRows = await dbClient.query(
+      DBConstants.FX_RATE,
+      orderBy: 'as_of_day ASC, id ASC',
+    );
 
     final GetStorage box = GetStorage();
     // Security state (PIN hash/salt, biometric flag, legacy PIN key) is intentionally excluded:
@@ -130,6 +134,7 @@ class BackupService {
       'investmentPrices': investmentPriceRows,
       'investmentOtherAssets': investmentOtherAssetRows,
       'otherAssetLineItems': otherAssetLineItemRows,
+      'fxRates': fxRateRows,
       'tags': tagRows,
       'transactionTags': transactionTagRows,
       'preferences': preferences,
@@ -242,11 +247,13 @@ class BackupService {
         <Map<String, dynamic>>[];
     final List<Map<String, dynamic>> otherAssetLineItems =
         <Map<String, dynamic>>[];
+    final List<Map<String, dynamic>> fxRates = <Map<String, dynamic>>[];
     Map<String, dynamic>? investmentCashLegacy;
     final List<dynamic>? ih = map['investmentHoldings'] as List<dynamic>?;
     final List<dynamic>? il = map['investmentLots'] as List<dynamic>?;
     final List<dynamic>? ip = map['investmentPrices'] as List<dynamic>?;
     final List<dynamic>? oali = map['otherAssetLineItems'] as List<dynamic>?;
+    final List<dynamic>? fx = map['fxRates'] as List<dynamic>?;
     if (ih != null) {
       for (final dynamic e in ih) {
         investmentHoldings
@@ -276,6 +283,11 @@ class BackupService {
       for (final dynamic e in oali) {
         otherAssetLineItems
             .add(Map<String, dynamic>.from(e as Map<dynamic, dynamic>));
+      }
+    }
+    if (fx != null) {
+      for (final dynamic e in fx) {
+        fxRates.add(Map<String, dynamic>.from(e as Map<dynamic, dynamic>));
       }
     }
     final Object? ic = map['investmentCash'];
@@ -368,6 +380,7 @@ class BackupService {
         investmentHoldings.length +
         investmentLots.length +
         investmentPrices.length +
+        fxRates.length +
         tags.length +
         transactionTags.length;
     int inserted = 0;
@@ -396,6 +409,7 @@ class BackupService {
       await sqlTxn.delete(DBConstants.INVESTMENT_HOLDING);
       await sqlTxn.delete(DBConstants.OTHER_ASSET_LINE_ITEM);
       await sqlTxn.delete(DBConstants.INVESTMENT_OTHER_ASSET);
+      await sqlTxn.delete(DBConstants.FX_RATE);
       await sqlTxn.delete(DBConstants.TRANSACTION);
       await sqlTxn.delete(DBConstants.BUDGET_LINE);
       await sqlTxn.delete(DBConstants.BUDGET_MONTH);
@@ -435,6 +449,11 @@ class BackupService {
           'contactId': (cid <= 0 || !contactIds.contains(cid)) ? null : cid,
           'entryCurrency': row['entryCurrency'] ?? 'lcy',
           'entryAmount': row['entryAmount'] ?? row['amount'],
+          'entryCurrencyCode': row['entryCurrencyCode'],
+          'appliedRateToLcy': row['appliedRateToLcy'],
+          'rateAsOfMs': row['rateAsOfMs'],
+          'rateSource': row['rateSource'],
+          'rateInferred': row['rateInferred'] ?? 0,
           'deletedAt': row['deletedAt'],
         });
         inserted++;
@@ -743,11 +762,39 @@ class BackupService {
         inserted++;
         await tickProgress('Restoring investments');
       }
+      for (final Map<String, dynamic> r in fxRates) {
+        final String baseCode = '${r['base_code'] ?? ''}'.trim().toUpperCase();
+        final String quoteCode =
+            '${r['quote_code'] ?? ''}'.trim().toUpperCase();
+        final Object? rawRate = r['rate'];
+        final double? rate =
+            rawRate is num ? rawRate.toDouble() : double.tryParse('$rawRate');
+        final int asOfDay = r['as_of_day'] is int
+            ? r['as_of_day'] as int
+            : int.tryParse('${r['as_of_day']}') ?? 0;
+        final int fetchedAtMs = r['fetched_at_ms'] is int
+            ? r['fetched_at_ms'] as int
+            : int.tryParse('${r['fetched_at_ms']}') ??
+                DateTime.now().millisecondsSinceEpoch;
+        if (baseCode.isEmpty || quoteCode.isEmpty) continue;
+        if (rate == null || rate <= 0 || asOfDay <= 0) continue;
+        await sqlTxn.insert(DBConstants.FX_RATE, <String, Object?>{
+          'base_code': baseCode,
+          'quote_code': quoteCode,
+          'rate': rate,
+          'as_of_day': asOfDay,
+          'fetched_at_ms': fetchedAtMs,
+          'source': '${r['source'] ?? ''}',
+        });
+        inserted++;
+        await tickProgress('Restoring investments');
+      }
       if (investmentOtherAssets.isNotEmpty ||
           otherAssetLineItems.isNotEmpty ||
           investmentHoldings.isNotEmpty ||
           investmentLots.isNotEmpty ||
-          investmentPrices.isNotEmpty) {
+          investmentPrices.isNotEmpty ||
+          fxRates.isNotEmpty) {
         await tickProgress('Restoring investments', force: true);
       }
     });

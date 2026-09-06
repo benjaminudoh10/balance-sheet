@@ -10,6 +10,7 @@ import 'package:balance_sheet/controllers/security_controller.dart';
 import 'package:balance_sheet/controllers/summary_amounts_privacy_controller.dart';
 import 'package:balance_sheet/controllers/tag_controller.dart';
 import 'package:balance_sheet/controllers/transaction_controller.dart';
+import 'package:balance_sheet/services/fx_sync_service.dart';
 import 'package:balance_sheet/screens/lock_screen.dart';
 import 'package:balance_sheet/screens/splash.dart';
 import 'package:balance_sheet/theme/app_palette.dart';
@@ -28,6 +29,8 @@ void callbackDispatcher() {
     switch (task) {
       case AutoBackupService.taskName:
         return await AutoBackupService.performBackup();
+      case FxSyncService.taskName:
+        return await FxSyncService.performDailySync();
       default:
         return true;
     }
@@ -41,6 +44,8 @@ void main() async {
   await Workmanager().initialize(
     callbackDispatcher,
   );
+  unawaited(FxSyncService.scheduleDaily());
+  unawaited(FxSyncService.performDailySyncIfStale());
 
   Get.put(CurrencyController());
   Get.put(TransactionController());

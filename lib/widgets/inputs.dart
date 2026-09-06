@@ -1,7 +1,9 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:balance_sheet/constants/app.dart';
 import 'package:balance_sheet/constants/category.dart';
+import 'package:balance_sheet/constants/iso4217_currencies.dart';
 import 'package:balance_sheet/theme/app_palette.dart';
 import 'package:balance_sheet/controllers/report_controller.dart';
 import 'package:balance_sheet/widgets/category_pill_label.dart';
@@ -9,6 +11,7 @@ import 'package:balance_sheet/controllers/contact_controller.dart';
 import 'package:balance_sheet/controllers/currency_controller.dart';
 import 'package:balance_sheet/controllers/transaction_controller.dart';
 import 'package:balance_sheet/utils/app_haptics.dart';
+import 'package:balance_sheet/utils/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -148,6 +151,134 @@ class TransactionAmountCurrencySelector extends StatelessWidget {
   /// `true` = income (mint), `false` = expense (coral). `null` = outflow-only styling (coral), e.g. budget.
   final bool? isIncome;
 
+  Future<void> _pickOtherCurrency(
+    BuildContext context,
+    TransactionController tx,
+    CurrencyController currency,
+  ) async {
+    final AppPalette p = AppPalette.of(context);
+    final String? selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: p.surfaceElevated,
+      barrierColor: p.overlay,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (BuildContext ctx) {
+        final AppPalette p = AppPalette.of(ctx);
+        final TextTheme tt = Theme.of(ctx).textTheme;
+        return SafeArea(
+          top: false,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.72,
+            child: Column(
+              children: [
+                const SizedBox(height: 8),
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: p.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Choose currency',
+                          style: tt.titleMedium?.copyWith(color: p.textPrimary),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close_rounded),
+                        color: p.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: kIso4217Currencies.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      color: p.border.withValues(alpha: 0.6),
+                    ),
+                    itemBuilder: (_, int index) {
+                      final Iso4217Currency c = kIso4217Currencies[index];
+                      final bool isDefault = c.code == currency.lcyCode.value ||
+                          c.code == currency.fcyCode.value;
+                      return ListTile(
+                        onTap: () => Navigator.of(ctx).pop(c.code),
+                        dense: true,
+                        title: Text(
+                          c.code,
+                          style: tt.titleSmall?.copyWith(color: p.textPrimary),
+                        ),
+                        subtitle: Text(
+                          c.name,
+                          style: tt.bodySmall?.copyWith(color: p.textSecondary),
+                        ),
+                        trailing: isDefault
+                            ? Text(
+                                c.code == currency.lcyCode.value
+                                    ? 'Default LCY'
+                                    : 'Default FCY',
+                                style: tt.labelSmall
+                                    ?.copyWith(color: p.textSecondary),
+                              )
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (selected == null || selected.trim().isEmpty) {
+      return;
+    }
+
+    final bool ok = await tx.switchEntryCurrencyCode(selected);
+    if (!ok) {
+      AppSnack.show(
+        'Rate unavailable',
+        'No cached LCY rate for $selected yet. Open app later after daily sync.',
+        snackPosition: SnackPosition.TOP,
+        backgroundColor: p.coral.withValues(alpha: 0.9),
+        colorText: Colors.white,
+      );
+    }
+  }
+
+  void _onSelectorChange(
+    BuildContext context,
+    TransactionController tx,
+    CurrencyController currency,
+    String target,
+  ) {
+    AppHaptics.selection();
+    if (target == 'lcy') {
+      unawaited(tx.switchEntryCurrencyCode(currency.lcyCode.value));
+      return;
+    }
+    if (target == 'fcy') {
+      unawaited(tx.switchEntryCurrencyCode(currency.fcyCode.value));
+      return;
+    }
+    unawaited(_pickOtherCurrency(context, tx, currency));
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppPalette p = AppPalette.of(context);
@@ -159,27 +290,38 @@ class TransactionAmountCurrencySelector extends StatelessWidget {
         ? Colors.white
         : (isIncome! ? const Color(0xFF0D1117) : Colors.white);
     return Obx(() {
-      final bool fcy = tx.amountEntryIsFcy.value;
+      final String selectedCode =
+          tx.amountEntryCurrencyCode.value.trim().toUpperCase().isEmpty
+              ? (tx.amountEntryIsFcy.value
+                  ? currency.fcyCode.value
+                  : currency.lcyCode.value)
+              : tx.amountEntryCurrencyCode.value.trim().toUpperCase();
       final String lCode = currency.lcyCode.value;
       final String fCode = currency.fcyCode.value;
-      return SegmentedButton<bool>(
-        segments: <ButtonSegment<bool>>[
-          ButtonSegment<bool>(
-            value: false,
+      final String selectedKey = selectedCode == lCode
+          ? 'lcy'
+          : (selectedCode == fCode ? 'fcy' : 'other');
+      return SegmentedButton<String>(
+        segments: <ButtonSegment<String>>[
+          ButtonSegment<String>(
+            value: 'lcy',
             label: Text(lCode),
           ),
-          ButtonSegment<bool>(
-            value: true,
+          ButtonSegment<String>(
+            value: 'fcy',
             label: Text(fCode),
           ),
+          ButtonSegment<String>(
+            value: 'other',
+            label: Text(selectedKey == 'other' ? selectedCode : 'Other'),
+          ),
         ],
-        selected: <bool>{fcy},
-        onSelectionChanged: (Set<bool> next) {
+        selected: <String>{selectedKey},
+        onSelectionChanged: (Set<String> next) {
           if (next.isEmpty) return;
-          final bool toFcy = next.single;
-          if (toFcy == fcy) return;
-          AppHaptics.selection();
-          tx.toggleAmountEntryCurrency();
+          final String target = next.single;
+          if (target == selectedKey) return;
+          _onSelectorChange(context, tx, currency, target);
         },
         style: SegmentedButton.styleFrom(
           visualDensity: VisualDensity.compact,

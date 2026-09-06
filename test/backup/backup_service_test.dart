@@ -4,6 +4,7 @@ import 'package:balance_sheet/constants/backup_constants.dart';
 import 'package:balance_sheet/constants/db.dart';
 import 'package:balance_sheet/database/investment_operations.dart' as inv_ops;
 import 'package:balance_sheet/database/operations.dart' as db_ops;
+import 'package:balance_sheet/database/fx_rate_operations.dart' as fx_ops;
 import 'package:balance_sheet/enums.dart';
 import 'package:balance_sheet/models/transaction.dart';
 import 'package:balance_sheet/models/budget_line.dart';
@@ -599,6 +600,42 @@ void main() {
       await BackupService.importFromJsonString(validBackupPayload());
       expect(
           SavedViewsStorage.listFor(SavedViewsStorage.featureBudget), isEmpty);
+    });
+
+    test('roundtrip preserves fx rates cache rows', () async {
+      final int now = DateTime(2026, 3, 3, 10, 0).millisecondsSinceEpoch;
+      await fx_ops.upsertFxRate(
+        baseCode: 'USD',
+        quoteCode: 'NGN',
+        rate: 1550.25,
+        asOfDay: 20260303,
+        fetchedAtMs: now,
+        source: 'test_seed',
+      );
+      await fx_ops.upsertFxRate(
+        baseCode: 'EUR',
+        quoteCode: 'NGN',
+        rate: 1675.5,
+        asOfDay: 20260303,
+        fetchedAtMs: now,
+        source: 'test_seed',
+      );
+
+      final String exported = await BackupService.exportJsonString();
+      expect(exported, contains('"fxRates"'));
+      expect(exported, contains('"base_code": "USD"'));
+
+      await resetAppDatabaseFile();
+      await BackupService.importFromJsonString(exported);
+
+      final double? usd =
+          await fx_ops.getLatestFxRate(baseCode: 'USD', quoteCode: 'NGN');
+      final double? eur =
+          await fx_ops.getLatestFxRate(baseCode: 'EUR', quoteCode: 'NGN');
+      expect(usd, isNotNull);
+      expect(eur, isNotNull);
+      expect((usd! - 1550.25).abs() < 0.0001, isTrue);
+      expect((eur! - 1675.5).abs() < 0.0001, isTrue);
     });
   });
 

@@ -235,10 +235,18 @@ class IncomeForm extends StatelessWidget {
                       child: DescriptionInput(compact: true),
                     ),
                     Obx(() {
-                      final String code =
-                          _transactionController.amountEntryIsFcy.value
-                              ? Get.find<CurrencyController>().fcyCode.value
-                              : Get.find<CurrencyController>().lcyCode.value;
+                      final CurrencyController currency =
+                          Get.find<CurrencyController>();
+                      final String code = _transactionController
+                              .amountEntryCurrencyCode.value
+                              .trim()
+                              .toUpperCase()
+                              .isEmpty
+                          ? (_transactionController.amountEntryIsFcy.value
+                              ? currency.fcyCode.value
+                              : currency.lcyCode.value)
+                          : _transactionController
+                              .amountEntryCurrencyCode.value;
                       return _FormSection(
                         label: 'Amount ($code)',
                         labelTrailing: Padding(
@@ -293,11 +301,34 @@ class IncomeForm extends StatelessWidget {
                               return;
                             }
 
-                            final bool isFcy =
-                                _transactionController.amountEntryIsFcy.value;
+                            final CurrencyController currency =
+                                Get.find<CurrencyController>();
+                            final String lcy =
+                                currency.lcyCode.value.trim().toUpperCase();
+                            final String entryCode = _transactionController
+                                .amountEntryCurrencyCode.value
+                                .trim()
+                                .toUpperCase();
+                            final bool isFcy = entryCode != lcy;
                             final int entryMinor = isFcy
                                 ? _transactionController.entryAmountMinor.value
                                 : _transactionController.amount.value;
+                            final double appliedRate = isFcy
+                                ? (_transactionController
+                                        .amountEntryRateToLcy.value ??
+                                    currency.rate.value)
+                                : 1.0;
+                            final int rateAsOfMs = _transactionController
+                                    .amountEntryRateAsOfMs.value ??
+                                _transactionController
+                                    .entryDateTime.value.millisecondsSinceEpoch;
+                            final String rateSource = _transactionController
+                                    .amountEntryRateSource.value
+                                    .trim()
+                                    .isNotEmpty
+                                ? _transactionController
+                                    .amountEntryRateSource.value
+                                : (isFcy ? 'manual_settings_rate' : 'identity');
                             final Transaction tx = Transaction(
                               description:
                                   _transactionController.description.value,
@@ -309,6 +340,11 @@ class IncomeForm extends StatelessWidget {
                               date: _transactionController.entryDateTime.value,
                               entryIsFcy: isFcy,
                               entryAmountMinor: entryMinor,
+                              entryCurrencyCode: entryCode,
+                              appliedRateToLcy: appliedRate,
+                              rateAsOfMs: rateAsOfMs,
+                              rateSource: rateSource,
+                              rateInferred: false,
                             );
                             if (transaction != null) {
                               await _transactionController.updateTransaction(

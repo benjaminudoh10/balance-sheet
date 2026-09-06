@@ -228,6 +228,35 @@ void main() {
       expect(rows.first.amount, 200);
     });
 
+    test('transaction persists fx snapshot metadata', () async {
+      final DateTime d = DateTime(2026, 3, 5, 9, 30);
+      final Transaction tx = Transaction(
+        description: 'Taxi in EUR',
+        type: TransactionType.expenditure,
+        amount: 157500,
+        date: d,
+        category: 'transport',
+        contactId: 0,
+        entryIsFcy: true,
+        entryAmountMinor: 10000,
+        entryCurrencyCode: 'EUR',
+        appliedRateToLcy: 15.75,
+        rateAsOfMs: d.millisecondsSinceEpoch,
+        rateSource: 'cached_daily_rate',
+        rateInferred: false,
+      );
+
+      final int id = await db_ops.addTransaction(tx);
+      final Transaction? loaded = await db_ops.getTransactionById(id);
+      expect(loaded, isNotNull);
+      expect(loaded!.entryCurrencyCode, 'EUR');
+      expect(loaded.entryAmountMinor, 10000);
+      expect((loaded.appliedRateToLcy! - 15.75).abs() < 0.0001, isTrue);
+      expect(loaded.rateAsOfMs, d.millisecondsSinceEpoch);
+      expect(loaded.rateSource, 'cached_daily_rate');
+      expect(loaded.rateInferred, isFalse);
+    });
+
     test('deleteTransaction removes row', () async {
       final int id = await db_ops.addTransaction(Transaction(
         description: 'del',

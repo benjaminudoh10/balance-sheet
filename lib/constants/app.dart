@@ -20,6 +20,11 @@ class AppConstants {
   /// Major LCY per 1 major FCY (e.g. 1400 when 1 USD = 1400 NGN).
   static const CURRENCY_RATE_KEY = "currency_rate";
 
+  /// FX sync bookkeeping (daily background refresh).
+  static const CURRENCY_RATE_LAST_SYNC_DAY_KEY = "currency_rate_last_sync_day";
+  static const CURRENCY_RATE_LAST_SYNC_AT_MS_KEY =
+      "currency_rate_last_sync_at_ms";
+
   /// [GetStorage] flags: one-time slidable row peek (see `slidable_peek_hint.dart`).
   static const SLIDABLE_PEEK_TRANSACTIONS = 'slidable_peek_transactions';
   static const SLIDABLE_PEEK_BUDGET = 'slidable_peek_budget';

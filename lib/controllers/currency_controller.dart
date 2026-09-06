@@ -1,4 +1,5 @@
 import 'package:balance_sheet/constants/app.dart';
+import 'package:balance_sheet/database/fx_rate_operations.dart' as fx_db;
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:intl/intl.dart';
@@ -42,6 +43,22 @@ class CurrencyController extends GetxController {
     if (r != null && r > 0) {
       rate.value = r;
     }
+    _refreshRateFromCache();
+  }
+
+  Future<void> _refreshRateFromCache() async {
+    final String lcy = lcyCode.value.trim().toUpperCase();
+    final String fcy = fcyCode.value.trim().toUpperCase();
+    if (lcy.isEmpty || fcy.isEmpty || lcy == fcy) {
+      rate.value = 1.0;
+      return;
+    }
+    final double? cached =
+        await fx_db.getLatestFxRate(baseCode: fcy, quoteCode: lcy);
+    if (cached != null && cached > 0) {
+      rate.value = cached;
+      GetStorage().write(AppConstants.CURRENCY_RATE_KEY, cached);
+    }
   }
 
   double? _readRate(GetStorage box) {
@@ -79,6 +96,7 @@ class CurrencyController extends GetxController {
     if (!isValidCurrencyCode(c)) return;
     lcyCode.value = c;
     GetStorage().write(AppConstants.CURRENCY_LCY_KEY, c);
+    _refreshRateFromCache();
   }
 
   void setFcyCode(String code) {
@@ -86,6 +104,7 @@ class CurrencyController extends GetxController {
     if (!isValidCurrencyCode(c)) return;
     fcyCode.value = c;
     GetStorage().write(AppConstants.CURRENCY_FCY_KEY, c);
+    _refreshRateFromCache();
   }
 
   void setRate(double r) {

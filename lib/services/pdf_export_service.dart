@@ -571,6 +571,10 @@ class PdfExportService {
   }
 
   static String _formatPdfTransactionAmount(Transaction transaction) {
+    final String entryCode = transaction.entryCurrencyCode.trim().toUpperCase();
+    if (entryCode.isNotEmpty) {
+      return _formatPdfAmount(transaction.entryAmountMinor, code: entryCode);
+    }
     if (transaction.entryIsFcy) {
       return _formatPdfAmount(transaction.entryAmountMinor, code: _fcyCode());
     }

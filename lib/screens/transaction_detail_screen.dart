@@ -236,10 +236,15 @@ class _AmountHeader extends StatelessWidget {
           if (showDual || transaction.entryIsFcy) ...[
             const SizedBox(height: 8),
             Text(
-              transaction.entryIsFcy
+              transaction.entryCurrencyCode.trim().isNotEmpty
                   ? formatMinorUnits(
-                      transaction.entryAmountMinor, c.fcyCode.value)
-                  : '≈ ${formatMinorUnits(c.fcyMinorFromLcyMinor(transaction.amount), c.fcyCode.value)}',
+                      transaction.entryAmountMinor,
+                      transaction.entryCurrencyCode,
+                    )
+                  : transaction.entryIsFcy
+                      ? formatMinorUnits(
+                          transaction.entryAmountMinor, c.fcyCode.value)
+                      : '≈ ${formatMinorUnits(c.fcyMinorFromLcyMinor(transaction.amount), c.fcyCode.value)}',
               style: Theme.of(context).textTheme.titleMedium!.copyWith(
                     color: p.textSecondary,
                     fontWeight: FontWeight.w500,

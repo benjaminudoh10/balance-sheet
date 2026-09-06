@@ -1,4 +1,5 @@
 import 'package:balance_sheet/controllers/contact_controller.dart';
+import 'package:balance_sheet/controllers/currency_controller.dart';
 import 'package:balance_sheet/controllers/transaction_controller.dart';
 import 'package:balance_sheet/models/contact.dart';
 import 'package:balance_sheet/models/transaction.dart';
@@ -15,6 +16,16 @@ Future<void> showEditModal(Transaction transaction, String contactName) async {
   transactionController.amount.value = transaction.amount;
   transactionController.amountEntryIsFcy.value = transaction.entryIsFcy;
   transactionController.entryAmountMinor.value = transaction.entryAmountMinor;
+  transactionController.setEntryCurrencyCode(
+    transaction.entryCurrencyCode.trim().isNotEmpty
+        ? transaction.entryCurrencyCode
+        : (transaction.entryIsFcy
+            ? Get.find<CurrencyController>().fcyCode.value
+            : Get.find<CurrencyController>().lcyCode.value),
+    rateToLcy: transaction.appliedRateToLcy,
+    rateAsOfMs: transaction.rateAsOfMs,
+    rateSource: transaction.rateSource,
+  );
   transactionController.category.value = transaction.category;
 
   // Must preserve contact id so save keeps contactId; name-only Contact() had id 0 and cleared DB.
