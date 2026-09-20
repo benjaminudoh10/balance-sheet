@@ -87,3 +87,14 @@ Future<double?> getFxRateOnOrBeforeDay({
   if (raw is num) return raw.toDouble();
   return double.tryParse('$raw');
 }
+
+Future<List<Map<String, Object?>>> listFxRates() async {
+  final dbClient = await AppDb().db;
+  final rows = await dbClient.query(
+    DBConstants.FX_RATE,
+    orderBy: 'as_of_day DESC, base_code ASC, quote_code ASC',
+  );
+  return rows
+      .map((Map<String, Object?> e) => Map<String, Object?>.from(e))
+      .toList();
+}

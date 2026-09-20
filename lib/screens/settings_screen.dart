@@ -11,6 +11,7 @@ import 'package:balance_sheet/theme/app_palette.dart';
 import 'package:balance_sheet/controllers/security_controller.dart';
 import 'package:balance_sheet/screens/debug_clear_data_screen.dart';
 import 'package:balance_sheet/screens/debug_seed_data_screen.dart';
+import 'package:balance_sheet/screens/fx_rates_screen.dart';
 import 'package:balance_sheet/screens/pin_lock.dart';
 import 'package:balance_sheet/screens/trash_screen.dart';
 import 'package:balance_sheet/theme/app_theme.dart';
@@ -646,6 +647,13 @@ class SettingsView extends StatelessWidget {
             ],
           );
         }),
+        const SizedBox(height: 8),
+        _BackupActionRow(
+          label: 'View FX rates cache',
+          subtitle: 'Inspect stored exchange-rate rows used by conversions',
+          icon: Icons.table_view_rounded,
+          onTap: () => Get.to(() => const FxRatesScreen()),
+        ),
         const SizedBox(height: 8),
         _BackupActionRow(
           label: 'Reset first-run tips',

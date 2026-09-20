@@ -294,7 +294,7 @@ class IncomeForm extends StatelessWidget {
                               AppSnack.show(
                                 'Error',
                                 'All fields are required',
-                                colorText: p.textPrimary,
+                                colorText: Colors.white,
                                 snackPosition: SnackPosition.TOP,
                                 backgroundColor: p.coral.withValues(alpha: 0.9),
                               );
@@ -309,6 +309,24 @@ class IncomeForm extends StatelessWidget {
                                 .amountEntryCurrencyCode.value
                                 .trim()
                                 .toUpperCase();
+
+                            if (entryCode != lcy) {
+                              final double? resolvedRate =
+                                  await _transactionController
+                                      .ensureRateForCurrentEntryCurrency();
+                              if (resolvedRate == null || resolvedRate <= 0) {
+                                AppSnack.show(
+                                  'Rate unavailable',
+                                  'Could not fetch a rate for $entryCode. Please try again.',
+                                  colorText: Colors.white,
+                                  snackPosition: SnackPosition.TOP,
+                                  backgroundColor:
+                                      p.coral.withValues(alpha: 0.9),
+                                );
+                                return;
+                              }
+                            }
+
                             final bool isFcy = entryCode != lcy;
                             final int entryMinor = isFcy
                                 ? _transactionController.entryAmountMinor.value

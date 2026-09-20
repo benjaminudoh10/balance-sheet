@@ -485,8 +485,16 @@ class TransactionController extends GetxController {
       rateToLcy = 1.0;
       rateSource = 'identity';
     } else if (target == fcy) {
-      rateToLcy = c.rate.value;
-      rateSource = 'manual_settings_rate';
+      rateToLcy = await fx_db.getLatestFxRate(baseCode: target, quoteCode: lcy);
+      rateToLcy ??= c.rate.value > 0 ? c.rate.value : null;
+      rateToLcy ??= await FxSyncService.fetchAndStorePairRate(
+        baseCode: target,
+        quoteCode: lcy,
+      );
+      if (rateToLcy == null || rateToLcy <= 0) {
+        return false;
+      }
+      rateSource = 'cached_or_manual_or_fetched_rate';
     } else {
       rateToLcy = await fx_db.getLatestFxRate(baseCode: target, quoteCode: lcy);
       rateToLcy ??= await FxSyncService.fetchAndStorePairRate(
@@ -513,5 +521,42 @@ class TransactionController extends GetxController {
     entryAmountMinor.value = nextEntryMinor;
     amountController.value.text = (nextEntryMinor / 100).toStringAsFixed(2);
     return true;
+  }
+
+  Future<double?> ensureRateForCurrentEntryCurrency() async {
+    final CurrencyController c = Get.find<CurrencyController>();
+    final String entryCode = amountEntryCurrencyCode.value.trim().toUpperCase();
+    final String lcy = c.lcyCode.value.trim().toUpperCase();
+    final String fcy = c.fcyCode.value.trim().toUpperCase();
+
+    if (entryCode.isEmpty || entryCode == lcy) {
+      amountEntryRateToLcy.value = 1.0;
+      amountEntryRateSource.value = 'identity';
+      amountEntryRateAsOfMs.value = entryDateTime.value.millisecondsSinceEpoch;
+      return 1.0;
+    }
+
+    double? rate = amountEntryRateToLcy.value;
+    if (rate != null && rate > 0) {
+      return rate;
+    }
+
+    rate = await fx_db.getLatestFxRate(baseCode: entryCode, quoteCode: lcy);
+    if ((rate == null || rate <= 0) && entryCode == fcy && c.rate.value > 0) {
+      rate = c.rate.value;
+    }
+    rate ??= await FxSyncService.fetchAndStorePairRate(
+      baseCode: entryCode,
+      quoteCode: lcy,
+    );
+    if (rate == null || rate <= 0) {
+      return null;
+    }
+
+    amountEntryRateToLcy.value = rate;
+    amountEntryRateSource.value = 'cached_or_fetched_rate';
+    amountEntryRateAsOfMs.value = entryDateTime.value.millisecondsSinceEpoch;
+    amount.value = (entryAmountMinor.value * rate).round();
+    return rate;
   }
 }

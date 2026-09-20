@@ -253,7 +253,7 @@ class TransactionAmountCurrencySelector extends StatelessWidget {
     if (!ok) {
       AppSnack.show(
         'Rate unavailable',
-        'No cached LCY rate for $selected yet. Open app later after daily sync.',
+        'Could not fetch a rate for $selected right now. Please try again.',
         snackPosition: SnackPosition.TOP,
         backgroundColor: p.coral.withValues(alpha: 0.9),
         colorText: Colors.white,
