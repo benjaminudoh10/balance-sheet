@@ -1,2 +1,5 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
+
+// Xcode 27 simulators require iOS 15; device builds keep their existing minimum.
+IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator*] = 15.0
