@@ -535,16 +535,17 @@ class _OtherAssetLineItemEditorContentState
   }
 
   Future<void> _pickDate() async {
+    AppHaptics.light();
     final DateTime now = DateTime.now();
     final DateTime firstDate = DateTime(now.year - 40, 1, 1);
     final DateTime lastDate = DateTime(now.year + 5, 12, 31);
-    final DateTime? picked = await showDatePicker(
-      context: context,
+    final DateTime? picked = await showAppDatePicker(
+      context,
       initialDate: _selectedDate,
       firstDate: firstDate,
       lastDate: lastDate,
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
       _selectedDate = picked;
     });
