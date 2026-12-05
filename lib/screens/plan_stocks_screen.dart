@@ -69,6 +69,47 @@ void _snackbarAfterRouteSettled(String title, String message) {
   });
 }
 
+class _InvestmentSaveButton extends StatelessWidget {
+  const _InvestmentSaveButton({
+    required this.saving,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final bool saving;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = AppPalette.of(context);
+    return FilledButton(
+      onPressed: saving ? null : AppHaptics.wrap(onPressed),
+      style: FilledButton.styleFrom(
+        backgroundColor: _kInvestAccent,
+        foregroundColor: Colors.white,
+      ),
+      child: saving
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: p.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text('Saving…'),
+              ],
+            )
+          : Text(label),
+    );
+  }
+}
+
 /// Bottom sheet for add/edit other investments. Controllers are owned by [State] and disposed
 /// after the route is unmounted — disposing them in the caller after [showModalBottomSheet]
 /// returns can assert (TextFields still listening during dismiss animation).
@@ -93,6 +134,8 @@ class _OtherInvestmentEditorContentState
   late final TextEditingController _labelCtrl;
   late final FocusNode _labelFocus;
   bool _entryIsFcy = true;
+  bool _saving = false;
+  String? _saveError;
   final CurrencyController _cur = Get.find<CurrencyController>();
 
   @override
@@ -119,34 +162,59 @@ class _OtherInvestmentEditorContentState
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final String lab = _labelCtrl.text.trim();
     if (lab.isEmpty) {
       AppSnack.show('Label', 'Enter a short name for this investment.');
       return;
     }
     final OtherInvestment? existing = widget.existing;
-    if (existing == null) {
-      await widget.inv.addOtherInvestment(
-        label: lab,
-        entryIsFcy: _entryIsFcy,
-      );
-    } else {
-      await widget.inv.updateOtherInvestment(
-        OtherInvestment(
-          id: existing.id,
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    FocusScope.of(context).unfocus();
+    bool refreshFailed = false;
+    try {
+      if (existing == null) {
+        await widget.inv.addOtherInvestment(
           label: lab,
-          valueLcyMinor: existing.valueLcyMinor,
-          entryCurrency: _entryIsFcy ? 'fcy' : 'lcy',
-          entryMinor: existing.entryMinor,
-          sortOrder: existing.sortOrder,
-          updatedAtMs: existing.updatedAtMs,
-        ),
-      );
+          entryIsFcy: _entryIsFcy,
+        );
+      } else {
+        await widget.inv.updateOtherInvestment(
+          OtherInvestment(
+            id: existing.id,
+            label: lab,
+            valueLcyMinor: existing.valueLcyMinor,
+            entryCurrency: _entryIsFcy ? 'fcy' : 'lcy',
+            entryMinor: existing.entryMinor,
+            sortOrder: existing.sortOrder,
+            updatedAtMs: existing.updatedAtMs,
+          ),
+        );
+      }
+    } on OtherInvestmentsRefreshException {
+      refreshFailed = true;
+    } catch (error, stack) {
+      debugPrint('Could not save other investment: $error\n$stack');
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'Could not save this investment. Please try again.';
+      });
+      return;
     }
     if (!mounted) return;
     Navigator.of(context).pop();
     _snackbarAfterRouteSettled(
-        'Saved', existing == null ? 'Investment added' : 'Investment updated');
+      'Saved',
+      refreshFailed
+          ? 'Investment saved. Pull to refresh to update the totals.'
+          : existing == null
+              ? 'Investment added'
+              : 'Investment updated',
+    );
   }
 
   @override
@@ -178,6 +246,7 @@ class _OtherInvestmentEditorContentState
           const SizedBox(height: 16),
           TextField(
             controller: _labelCtrl,
+            enabled: !_saving,
             focusNode: _labelFocus,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
@@ -227,14 +296,16 @@ class _OtherInvestmentEditorContentState
                               value: true, label: Text(_cur.fcyCode.value)),
                         ],
                         selected: <bool>{_entryIsFcy},
-                        onSelectionChanged: (Set<bool> next) {
-                          if (next.isEmpty) return;
-                          if (next.single == _entryIsFcy) return;
-                          AppHaptics.selection();
-                          setState(() {
-                            _entryIsFcy = next.single;
-                          });
-                        },
+                        onSelectionChanged: _saving
+                            ? null
+                            : (Set<bool> next) {
+                                if (next.isEmpty) return;
+                                if (next.single == _entryIsFcy) return;
+                                AppHaptics.selection();
+                                setState(() {
+                                  _entryIsFcy = next.single;
+                                });
+                              },
                         style: SegmentedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -249,14 +320,14 @@ class _OtherInvestmentEditorContentState
             },
           ),
           const SizedBox(height: 16),
-          FilledButton(
-            onPressed: () async {
-              AppHaptics.light();
-              await _save();
-            },
-            style: FilledButton.styleFrom(
-                backgroundColor: _kInvestAccent, foregroundColor: Colors.white),
-            child: Text(widget.existing == null ? 'Add' : 'Save'),
+          if (_saveError != null) ...<Widget>[
+            Text(_saveError!, style: TextStyle(color: p.coral)),
+            const SizedBox(height: 8),
+          ],
+          _InvestmentSaveButton(
+            saving: _saving,
+            label: widget.existing == null ? 'Add' : 'Save',
+            onPressed: _save,
           ),
         ],
       ),
@@ -504,6 +575,8 @@ class _OtherAssetLineItemEditorContentState
   late bool _entryIsFcy;
   late bool _isInflow;
   late DateTime _selectedDate;
+  bool _saving = false;
+  String? _saveError;
 
   @override
   void initState() {
@@ -552,6 +625,7 @@ class _OtherAssetLineItemEditorContentState
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final String description = _descriptionCtrl.text.trim();
     if (description.isEmpty) {
       AppSnack.show('Description', 'Add a short description for this entry.');
@@ -576,35 +650,57 @@ class _OtherAssetLineItemEditorContentState
     );
 
     final OtherAssetLineItem? existing = widget.existing;
-    if (existing == null) {
-      await widget.inv.addOtherAssetLineItem(
-        assetId: widget.assetId,
-        description: description,
-        amountMinor: signedLcyAmount,
-        entryIsFcy: _entryIsFcy,
-        entryAmountMinor: signedEntryAmount,
-        occurredAtMs: d.millisecondsSinceEpoch,
-      );
-    } else {
-      await widget.inv.updateOtherAssetLineItem(
-        OtherAssetLineItem(
-          id: existing.id,
-          assetId: existing.assetId,
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    FocusScope.of(context).unfocus();
+    bool refreshFailed = false;
+    try {
+      if (existing == null) {
+        await widget.inv.addOtherAssetLineItem(
+          assetId: widget.assetId,
           description: description,
           amountMinor: signedLcyAmount,
-          entryCurrency: _entryIsFcy ? 'fcy' : 'lcy',
+          entryIsFcy: _entryIsFcy,
           entryAmountMinor: signedEntryAmount,
           occurredAtMs: d.millisecondsSinceEpoch,
-          createdAtMs: existing.createdAtMs,
-        ),
-      );
+        );
+      } else {
+        await widget.inv.updateOtherAssetLineItem(
+          OtherAssetLineItem(
+            id: existing.id,
+            assetId: existing.assetId,
+            description: description,
+            amountMinor: signedLcyAmount,
+            entryCurrency: _entryIsFcy ? 'fcy' : 'lcy',
+            entryAmountMinor: signedEntryAmount,
+            occurredAtMs: d.millisecondsSinceEpoch,
+            createdAtMs: existing.createdAtMs,
+          ),
+        );
+      }
+    } on OtherInvestmentsRefreshException {
+      refreshFailed = true;
+    } catch (error, stack) {
+      debugPrint('Could not save other investment entry: $error\n$stack');
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'Could not save this entry. Please try again.';
+      });
+      return;
     }
 
     if (!mounted) return;
     Navigator.of(context).pop();
     _snackbarAfterRouteSettled(
       'Saved',
-      existing == null ? 'Entry added' : 'Entry updated',
+      refreshFailed
+          ? 'Entry saved. Pull to refresh to update the totals.'
+          : existing == null
+              ? 'Entry added'
+              : 'Entry updated',
     );
   }
 
@@ -628,6 +724,7 @@ class _OtherAssetLineItemEditorContentState
           const SizedBox(height: 12),
           TextField(
             controller: _descriptionCtrl,
+            enabled: !_saving,
             focusNode: _descriptionFocus,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
@@ -654,13 +751,15 @@ class _OtherAssetLineItemEditorContentState
                     ButtonSegment<bool>(value: false, label: Text('Outflow -')),
                   ],
                   selected: <bool>{_isInflow},
-                  onSelectionChanged: (Set<bool> next) {
-                    if (next.isEmpty) return;
-                    AppHaptics.selection();
-                    setState(() {
-                      _isInflow = next.single;
-                    });
-                  },
+                  onSelectionChanged: _saving
+                      ? null
+                      : (Set<bool> next) {
+                          if (next.isEmpty) return;
+                          AppHaptics.selection();
+                          setState(() {
+                            _isInflow = next.single;
+                          });
+                        },
                   style: SegmentedButton.styleFrom(
                     selectedBackgroundColor: _kInvestAccent,
                     selectedForegroundColor: Colors.white,
@@ -695,22 +794,29 @@ class _OtherAssetLineItemEditorContentState
                             value: true, label: Text(_cur.fcyCode.value)),
                       ],
                       selected: <bool>{_entryIsFcy},
-                      onSelectionChanged: (Set<bool> next) {
-                        if (next.isEmpty || next.single == _entryIsFcy) return;
-                        AppHaptics.selection();
-                        setState(() {
-                          final int amount =
-                              parseMoneyStringToMinor(_amountCtrl.text) ?? 0;
-                          if (amount > 0) {
-                            _amountCtrl.text = next.single
-                                ? (_cur.fcyMinorFromLcyMinor(amount) / 100)
-                                    .toStringAsFixed(2)
-                                : (_cur.lcyMinorFromFcyMinor(amount) / 100)
-                                    .toStringAsFixed(2);
-                          }
-                          _entryIsFcy = next.single;
-                        });
-                      },
+                      onSelectionChanged: _saving
+                          ? null
+                          : (Set<bool> next) {
+                              if (next.isEmpty || next.single == _entryIsFcy) {
+                                return;
+                              }
+                              AppHaptics.selection();
+                              setState(() {
+                                final int amount =
+                                    parseMoneyStringToMinor(_amountCtrl.text) ??
+                                        0;
+                                if (amount > 0) {
+                                  _amountCtrl.text = next.single
+                                      ? (_cur.fcyMinorFromLcyMinor(amount) /
+                                              100)
+                                          .toStringAsFixed(2)
+                                      : (_cur.lcyMinorFromFcyMinor(amount) /
+                                              100)
+                                          .toStringAsFixed(2);
+                                }
+                                _entryIsFcy = next.single;
+                              });
+                            },
                       style: SegmentedButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -723,6 +829,7 @@ class _OtherAssetLineItemEditorContentState
                 const SizedBox(height: 8),
                 TextField(
                   controller: _amountCtrl,
+                  enabled: !_saving,
                   focusNode: _amountFocus,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
@@ -749,19 +856,19 @@ class _OtherAssetLineItemEditorContentState
           }),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: _pickDate,
+            onPressed: _saving ? null : _pickDate,
             icon: const Icon(Icons.event_outlined),
             label: Text(DateFormat('d MMM yyyy').format(_selectedDate)),
           ),
           const SizedBox(height: 16),
-          FilledButton(
-            onPressed: () async {
-              AppHaptics.light();
-              await _save();
-            },
-            style: FilledButton.styleFrom(
-                backgroundColor: _kInvestAccent, foregroundColor: Colors.white),
-            child: Text(widget.existing == null ? 'Add' : 'Save'),
+          if (_saveError != null) ...<Widget>[
+            Text(_saveError!, style: TextStyle(color: p.coral)),
+            const SizedBox(height: 8),
+          ],
+          _InvestmentSaveButton(
+            saving: _saving,
+            label: widget.existing == null ? 'Add' : 'Save',
+            onPressed: _save,
           ),
         ],
       ),

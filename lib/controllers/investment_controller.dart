@@ -4,6 +4,13 @@ import 'package:balance_sheet/models/other_asset_line_item.dart';
 import 'package:balance_sheet/models/other_investment.dart';
 import 'package:get/get.dart';
 
+/// The write succeeded, so callers must not offer to submit it again.
+class OtherInvestmentsRefreshException implements Exception {
+  const OtherInvestmentsRefreshException(this.cause);
+
+  final Object cause;
+}
+
 /// Manual stock positions, lot history, and price points for charts / net worth.
 class HoldingRowData {
   HoldingRowData({
@@ -48,9 +55,7 @@ class InvestmentController extends GetxController {
       final List<InvestmentHolding> list = await inv.listInvestmentHoldings();
       holdings.assignAll(list);
       stocksTotalMinor.value = await inv.getInvestmentStocksTotalMinor();
-      otherInvestments.assignAll(await inv.listOtherInvestments());
-      otherInvestmentsTotalMinor.value =
-          await inv.getOtherInvestmentsTotalLcyMinor();
+      await reloadOtherInvestments();
 
       final Map<int, HoldingRowData> rows = <int, HoldingRowData>{};
       for (final InvestmentHolding h in list) {
@@ -82,6 +87,22 @@ class InvestmentController extends GetxController {
     }
   }
 
+  /// Other assets do not affect stock metrics or the portfolio history chart.
+  Future<void> reloadOtherInvestments() async {
+    final List<OtherInvestment> list = await inv.listOtherInvestments();
+    otherInvestments.assignAll(list);
+    otherInvestmentsTotalMinor.value =
+        list.fold<int>(0, (total, asset) => total + asset.valueLcyMinor);
+  }
+
+  Future<void> _refreshAfterOtherInvestmentWrite() async {
+    try {
+      await reloadOtherInvestments();
+    } catch (error) {
+      throw OtherInvestmentsRefreshException(error);
+    }
+  }
+
   Future<void> addOtherInvestment({
     required String label,
     required bool entryIsFcy,
@@ -90,17 +111,17 @@ class InvestmentController extends GetxController {
       label: label,
       entryCurrency: entryIsFcy ? 'fcy' : 'lcy',
     );
-    await reload();
+    await _refreshAfterOtherInvestmentWrite();
   }
 
   Future<void> updateOtherInvestment(OtherInvestment o) async {
     await inv.updateOtherInvestment(o);
-    await reload();
+    await _refreshAfterOtherInvestmentWrite();
   }
 
   Future<void> deleteOtherInvestment(int id) async {
     await inv.deleteOtherInvestment(id);
-    await reload();
+    await _refreshAfterOtherInvestmentWrite();
   }
 
   Future<List<OtherAssetLineItem>> getLineItemsForAsset(int assetId) {
@@ -123,17 +144,17 @@ class InvestmentController extends GetxController {
       entryAmountMinor: entryAmountMinor,
       occurredAtMs: occurredAtMs,
     );
-    await reload();
+    await _refreshAfterOtherInvestmentWrite();
   }
 
   Future<void> updateOtherAssetLineItem(OtherAssetLineItem item) async {
     await inv.updateOtherAssetLineItem(item);
-    await reload();
+    await _refreshAfterOtherInvestmentWrite();
   }
 
   Future<void> deleteOtherAssetLineItem(int id, int assetId) async {
     await inv.deleteOtherAssetLineItem(id, assetId);
-    await reload();
+    await _refreshAfterOtherInvestmentWrite();
   }
 
   @override
