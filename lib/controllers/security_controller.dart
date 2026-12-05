@@ -177,17 +177,12 @@ class SecurityController extends GetxController {
     return true;
   }
 
-  Future<void> confirmPin(String value) async {
+  Future<bool> confirmPin(
+    String value, {
+    bool resumePreviousRoute = false,
+  }) async {
     final GetStorage box = GetStorage();
     if (!PinHash.verify(box, value)) {
-      /* this is a hack. find a better solution by understanding why reset does not work */
-      if (fromSettings.value) {
-        Get.back();
-        Get.to(LockScreen(), transition: Transition.noTransition);
-      } else {
-        Get.offAll(LockScreen(), transition: Transition.noTransition);
-      }
-      /* end of hack */
       AppSnack.show(
         "Error",
         "Invalid PIN provided. Try again.",
@@ -195,14 +190,19 @@ class SecurityController extends GetxController {
         colorText: Colors.white,
         snackPosition: SnackPosition.TOP,
       );
+      return false;
     } else {
+      if (resumePreviousRoute) {
+        _completeAppUnlock(resumePreviousRoute: true);
+        return true;
+      }
       final Map<String, dynamic>? args = Get.arguments as Map<String, dynamic>?;
       final bool pinOnly = args?['pin_only'] ?? false;
 
       // If it's a re-auth request that ISN'T the PIN removal flow, return early.
       if (args != null && args.containsKey('reason') && !pinOnly) {
         Get.back(result: true);
-        return;
+        return true;
       }
 
       if (fromSettings.value) {
@@ -219,9 +219,19 @@ class SecurityController extends GetxController {
         );
         fromSettings.value = false;
       } else {
-        markSessionUnlocked();
-        Get.offAll(Home());
+        _completeAppUnlock();
       }
+      return true;
+    }
+  }
+
+  void _completeAppUnlock({bool resumePreviousRoute = false}) {
+    markSessionUnlocked();
+    if (resumePreviousRoute) {
+      // Pop the lock route even if a failed-attempt snackbar is still visible.
+      Get.key.currentState!.pop();
+    } else {
+      Get.offAll(() => const Home());
     }
   }
 
@@ -298,7 +308,10 @@ class SecurityController extends GetxController {
     return result == true;
   }
 
-  unlockWithBiometrics({bool isSettingsFlow = false}) async {
+  Future<void> unlockWithBiometrics({
+    bool isSettingsFlow = false,
+    bool resumePreviousRoute = false,
+  }) async {
     if (!biometricsInUse.value) return;
 
     LocalAuthentication localAuth = LocalAuthentication();
@@ -312,13 +325,12 @@ class SecurityController extends GetxController {
                   persistAcrossBackgrounding: true,
                 ));
         if (didAuthenticate) {
-          if (isSettingsFlow) {
+          if (isSettingsFlow && !resumePreviousRoute) {
             Get.back(result: true);
             return;
           }
 
-          markSessionUnlocked();
-          Get.offAll(Home());
+          _completeAppUnlock(resumePreviousRoute: resumePreviousRoute);
         } else {
           AppSnack.show(
             "Error",

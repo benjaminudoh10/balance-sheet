@@ -11,7 +11,10 @@ import 'package:get/get.dart';
 
 /// PIN entry when unlocking the app, or when confirming removal of the access PIN from Settings.
 class LockScreen extends StatefulWidget {
-  const LockScreen({super.key});
+  const LockScreen({super.key, this.resumePreviousRoute = false});
+
+  /// Background locking covers the existing navigation stack until authentication.
+  final bool resumePreviousRoute;
 
   @override
   State<LockScreen> createState() => _LockScreenState();
@@ -50,6 +53,7 @@ class _LockScreenState extends State<LockScreen> with WidgetsBindingObserver {
   void _runUnlockPrompt() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
       if (!_lifecycleIsResumed()) return;
       if (_didRunAutoResumeUnlock) return;
       _didRunAutoResumeUnlock = true;
@@ -58,11 +62,29 @@ class _LockScreenState extends State<LockScreen> with WidgetsBindingObserver {
       final bool pinOnly = args?['pin_only'] ?? false;
 
       if (!pinOnly && _securityController.biometricsInUse.value) {
-        _securityController.unlockWithBiometrics(isSettingsFlow: pinOnly);
+        _unlockWithBiometrics();
       } else {
         _pinFocus.requestFocus();
       }
     });
+  }
+
+  void _unlockWithBiometrics() {
+    final Map<String, dynamic>? args = Get.arguments as Map<String, dynamic>?;
+    _securityController.unlockWithBiometrics(
+      isSettingsFlow: args?['reason'] != null,
+      resumePreviousRoute: widget.resumePreviousRoute,
+    );
+  }
+
+  Future<void> _confirmPin(String value) async {
+    final bool confirmed = await _securityController.confirmPin(
+      value,
+      resumePreviousRoute: widget.resumePreviousRoute,
+    );
+    if (!mounted || confirmed) return;
+    _pinController.clear();
+    _pinFocus.requestFocus();
   }
 
   @override
@@ -86,9 +108,12 @@ class _LockScreenState extends State<LockScreen> with WidgetsBindingObserver {
 
     return Obx(() {
       final AppPalette p = AppPalette.of(context);
-      final bool turningOffPin = _securityController.fromSettings.value;
+      final bool turningOffPin =
+          !widget.resumePreviousRoute && _securityController.fromSettings.value;
       final Map<String, dynamic>? args = Get.arguments as Map<String, dynamic>?;
       final String? authReason = args?['reason'];
+      final bool appUnlock =
+          widget.resumePreviousRoute || (!turningOffPin && authReason == null);
 
       final String appBarTitle = authReason != null
           ? 'Authenticate'
@@ -107,127 +132,124 @@ class _LockScreenState extends State<LockScreen> with WidgetsBindingObserver {
       final String cardHint =
           turningOffPin ? 'Enter the PIN you use today' : 'Four digits';
 
-      return Scaffold(
-        resizeToAvoidBottomInset: true,
-        backgroundColor: p.background,
-        appBar: AppBar(
+      return PopScope(
+        canPop: !appUnlock,
+        child: Scaffold(
+          resizeToAvoidBottomInset: true,
           backgroundColor: p.background,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          iconTheme: IconThemeData(color: p.textPrimary),
-          title: Text(
-            appBarTitle,
-            style: Theme.of(context).textTheme.titleLarge!.copyWith(
-                  color: p.textPrimary,
-                ),
-          ),
-          centerTitle: true,
-          automaticallyImplyLeading: true,
-        ),
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: CustomPaint(
-                painter: MidnightGridPainter(
-                    heightFraction: 1.0, gridLineColor: p.gridLine),
-              ),
+          appBar: AppBar(
+            backgroundColor: p.background,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            iconTheme: IconThemeData(color: p.textPrimary),
+            title: Text(
+              appBarTitle,
+              style: Theme.of(context).textTheme.titleLarge!.copyWith(
+                    color: p.textPrimary,
+                  ),
             ),
-            SafeArea(
-              child: SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                physics: const BouncingScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(20, 8, 20, 24 + keyboardInset),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(child: PinHeroIcon(icon: heroIcon)),
-                    const SizedBox(height: 22),
-                    Text(
-                      headline,
-                      textAlign: TextAlign.center,
-                      style:
-                          Theme.of(context).textTheme.headlineSmall!.copyWith(
-                                color: p.textPrimary,
-                                letterSpacing: -0.4,
-                              ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      subtitle,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                            height: 1.45,
-                            color: p.textSecondary.withValues(alpha: 0.92),
-                          ),
-                    ),
-                    const SizedBox(height: 28),
-                    PinFieldCard(
-                      label: cardLabel,
-                      hint: cardHint,
-                      field: PinInput(
-                        fullWidth: true,
-                        focusNode: _pinFocus,
-                        autofocus: false,
-                        onCompleted: (value) =>
-                            _securityController.confirmPin(value),
-                        onChanged: (_) {},
-                        controller: _pinController,
+            centerTitle: true,
+            automaticallyImplyLeading: !appUnlock,
+          ),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: MidnightGridPainter(
+                      heightFraction: 1.0, gridLineColor: p.gridLine),
+                ),
+              ),
+              SafeArea(
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  physics: const BouncingScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 24 + keyboardInset),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(child: PinHeroIcon(icon: heroIcon)),
+                      const SizedBox(height: 22),
+                      Text(
+                        headline,
+                        textAlign: TextAlign.center,
+                        style:
+                            Theme.of(context).textTheme.headlineSmall!.copyWith(
+                                  color: p.textPrimary,
+                                  letterSpacing: -0.4,
+                                ),
                       ),
-                    ),
-                    if (_securityController.biometricsInUse.value) ...[
-                      const SizedBox(height: 24),
-                      Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  AppHaptics.light();
-                                  final Map<String, dynamic>? args =
-                                      Get.arguments as Map<String, dynamic>?;
-                                  final bool pinOnly =
-                                      args?['pin_only'] ?? false;
-                                  _securityController.unlockWithBiometrics(
-                                      isSettingsFlow: pinOnly);
-                                },
-                                borderRadius: BorderRadius.circular(32),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child: Icon(
-                                    Icons.fingerprint_rounded,
-                                    size: 48,
-                                    color: p.mint,
+                      const SizedBox(height: 10),
+                      Text(
+                        subtitle,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                              height: 1.45,
+                              color: p.textSecondary.withValues(alpha: 0.92),
+                            ),
+                      ),
+                      const SizedBox(height: 28),
+                      PinFieldCard(
+                        label: cardLabel,
+                        hint: cardHint,
+                        field: PinInput(
+                          fullWidth: true,
+                          focusNode: _pinFocus,
+                          autofocus: false,
+                          onCompleted: _confirmPin,
+                          onChanged: (_) {},
+                          controller: _pinController,
+                        ),
+                      ),
+                      if (_securityController.biometricsInUse.value) ...[
+                        const SizedBox(height: 24),
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    AppHaptics.light();
+                                    _unlockWithBiometrics();
+                                  },
+                                  borderRadius: BorderRadius.circular(32),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Icon(
+                                      Icons.fingerprint_rounded,
+                                      size: 48,
+                                      color: p.mint,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Use biometrics',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall!
-                                  .copyWith(
-                                    fontWeight: FontWeight.w500,
-                                    color: p.textSecondary.withValues(
-                                      alpha: 0.95,
+                              const SizedBox(height: 6),
+                              Text(
+                                'Use biometrics',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall!
+                                    .copyWith(
+                                      fontWeight: FontWeight.w500,
+                                      color: p.textSecondary.withValues(
+                                        alpha: 0.95,
+                                      ),
                                     ),
-                                  ),
-                            ),
-                          ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     });

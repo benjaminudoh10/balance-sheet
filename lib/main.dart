@@ -181,14 +181,21 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     final SecurityController security = Get.find<SecurityController>();
     if (!security.sessionUnlocked.value) return;
     // Backup import/export (and other system pickers) briefly background the Flutter activity.
-    // Locking here would unmount the originating widget and silently abort the in-flight flow.
+    // Let the system picker finish without requiring an extra unlock.
     if (security.isSubFlowActive) return;
 
     security.onRequireScreenLock();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       if (!Get.isRegistered<SecurityController>()) return;
       if (Get.key.currentContext == null) return;
-      Get.offAll(LockScreen(), transition: Transition.noTransition);
+      // Keep the current routes and their state alive beneath the lock screen.
+      Get.to(
+        () => const LockScreen(resumePreviousRoute: true),
+        transition: Transition.noTransition,
+        popGesture: false,
+        preventDuplicates: false,
+      );
     });
   }
 
