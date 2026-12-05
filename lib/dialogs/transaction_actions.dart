@@ -5,8 +5,35 @@ import 'package:balance_sheet/models/transaction.dart';
 import 'package:balance_sheet/screens/new_income_form.dart';
 import 'package:balance_sheet/theme/app_palette.dart';
 import 'package:balance_sheet/utils/app_haptics.dart';
+import 'package:balance_sheet/utils/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
+Future<void> duplicateTransactionNow(Transaction transaction) async {
+  final TransactionController controller = Get.find();
+  final DuplicateTransactionResult result;
+  try {
+    result = await controller.duplicateTransaction(transaction);
+  } catch (error, stack) {
+    debugPrint('Could not duplicate transaction: $error\n$stack');
+    AppSnack.show(
+        'Could not duplicate', 'No copy was saved. Please try again.');
+    return;
+  }
+  switch (result) {
+    case DuplicateTransactionResult.created:
+      AppSnack.show(
+          'Duplicated', 'Transaction copied with the current date and time.');
+    case DuplicateTransactionResult.refreshFailed:
+      AppSnack.show(
+          'Duplicated', 'Transaction saved. Reopen the list to refresh it.');
+    case DuplicateTransactionResult.unavailable:
+      AppSnack.show('Cannot duplicate',
+          'This transaction was deleted or moved to Trash.');
+    case DuplicateTransactionResult.busy:
+      break;
+  }
+}
 
 Future<void> showEditModal(Transaction transaction, String contactName) async {
   final TransactionController transactionController = Get.find();

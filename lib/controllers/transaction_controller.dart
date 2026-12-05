@@ -13,8 +13,11 @@ import 'package:balance_sheet/utils/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+enum DuplicateTransactionResult { created, refreshFailed, unavailable, busy }
+
 class TransactionController extends GetxController {
   RxBool addingTransaction = false.obs;
+  final RxBool duplicatingTransaction = false.obs;
   RxString category = "savings".obs;
   RxString description = "".obs;
   var descController = TextEditingController().obs;
@@ -75,6 +78,36 @@ class TransactionController extends GetxController {
 
   resetContact() {
     contact.value = Contact(name: "");
+  }
+
+  /// Duplicating does not navigate or alter the income/expense form's draft.
+  Future<DuplicateTransactionResult> duplicateTransaction(
+      Transaction source) async {
+    if (source.deletedAt != null) return DuplicateTransactionResult.unavailable;
+    if (duplicatingTransaction.value) return DuplicateTransactionResult.busy;
+    duplicatingTransaction.value = true;
+    try {
+      final copy = await db.duplicateTransaction(source.id);
+      if (copy == null) return DuplicateTransactionResult.unavailable;
+      await notifyBudgetCompletionsAfterTransactionSave(copy);
+      try {
+        await Future.wait<void>([
+          loadHomeScreenData(),
+          if (Get.isRegistered<ReportController>()) ...[
+            Get.find<ReportController>().getTransactions(),
+            Get.find<ReportController>().getTransactionTotal(),
+          ],
+        ]);
+      } catch (error, stack) {
+        // The write already succeeded; do not describe this as a failed copy.
+        debugPrint(
+            'Could not refresh after duplicating transaction: $error\n$stack');
+        return DuplicateTransactionResult.refreshFailed;
+      }
+      return DuplicateTransactionResult.created;
+    } finally {
+      duplicatingTransaction.value = false;
+    }
   }
 
   addTransaction(Transaction transaction) async {

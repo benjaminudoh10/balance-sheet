@@ -9,6 +9,11 @@ import 'package:sqflite/sqflite.dart' hide Transaction;
 
 Future<Transaction?> getTransactionById(int id) async {
   final dbClient = await AppDb().db;
+  return _getTransactionById(dbClient, id);
+}
+
+Future<Transaction?> _getTransactionById(
+    DatabaseExecutor dbClient, int id) async {
   final List<Map<String, dynamic>> maps = await dbClient.query(
     DBConstants.TRANSACTION,
     where: "id = ?",
@@ -29,6 +34,12 @@ Future<Transaction?> getTransactionById(int id) async {
 }
 
 Future<int> addTransaction(Transaction transaction) async {
+  final dbClient = await AppDb().db;
+  return dbClient.transaction((txn) => _insertTransaction(txn, transaction));
+}
+
+Future<int> _insertTransaction(
+    DatabaseExecutor dbClient, Transaction transaction) async {
   Map<String, dynamic> data = transaction.toJson();
   data.remove('id');
   data.remove('tags');
@@ -36,16 +47,37 @@ Future<int> addTransaction(Transaction transaction) async {
     data['contactId'] = null;
   }
 
+  final int transactionId =
+      await dbClient.insert(DBConstants.TRANSACTION, data);
+  for (final tag in transaction.tags) {
+    await dbClient.insert(DBConstants.TRANSACTION_TAG, {
+      'transaction_id': transactionId,
+      'tag_id': tag.id,
+    });
+  }
+  return transactionId;
+}
+
+/// Copies the latest saved values and tags, only while the source is active.
+/// The status check and insert share a transaction to prevent copying from Trash.
+Future<Transaction?> duplicateTransaction(int sourceId) async {
   final dbClient = await AppDb().db;
-  return await dbClient.transaction((txn) async {
-    int transactionId = await txn.insert(DBConstants.TRANSACTION, data);
-    for (final tag in transaction.tags) {
-      await txn.insert(DBConstants.TRANSACTION_TAG, {
-        'transaction_id': transactionId,
-        'tag_id': tag.id,
-      });
-    }
-    return transactionId;
+  return dbClient.transaction((txn) async {
+    final source = await _getTransactionById(txn, sourceId);
+    if (source == null || source.deletedAt != null) return null;
+    final copy = Transaction(
+      description: source.description,
+      type: source.type,
+      amount: source.amount,
+      date: DateTime.now(),
+      category: source.category,
+      contactId: source.contactId,
+      entryIsFcy: source.entryIsFcy,
+      entryAmountMinor: source.entryAmountMinor,
+      tags: source.tags,
+    );
+    copy.id = await _insertTransaction(txn, copy);
+    return copy;
   });
 }
 

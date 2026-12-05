@@ -10,6 +10,7 @@ import 'package:balance_sheet/utils/app_haptics.dart';
 import 'package:balance_sheet/widgets/category_pill_label.dart';
 import 'package:balance_sheet/widgets/midnight_grid_painter.dart';
 import 'package:balance_sheet/widgets/tag_selector.dart';
+import 'package:balance_sheet/widgets/transaction_duplicate_action.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -73,6 +74,8 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
             ),
           ),
           actions: [
+            if (tx.deletedAt == null)
+              TransactionDuplicateAction(transaction: tx),
             IconButton(
               icon: Icon(Icons.edit_rounded, color: p.textPrimary),
               onPressed: () {

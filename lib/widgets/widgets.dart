@@ -12,6 +12,7 @@ import 'package:balance_sheet/utils.dart';
 import 'package:balance_sheet/utils/app_haptics.dart';
 import 'package:balance_sheet/widgets/category_pill_label.dart';
 import 'package:balance_sheet/widgets/slidable_peek_hint.dart';
+import 'package:balance_sheet/widgets/transaction_duplicate_action.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:get/get.dart';
@@ -40,6 +41,7 @@ class TransactionRow extends StatelessWidget {
     required this.transaction,
     this.applySlidablePeek = false,
     this.isSelected = false,
+    this.isMultiSelectMode = false,
     this.onTap,
     this.onLongPress,
   });
@@ -47,6 +49,7 @@ class TransactionRow extends StatelessWidget {
   final Transaction transaction;
   final bool applySlidablePeek;
   final bool isSelected;
+  final bool isMultiSelectMode;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -73,12 +76,12 @@ class TransactionRow extends StatelessWidget {
           key: ValueKey<int>(transaction.id),
           groupTag: 'transaction_rows',
           closeOnScroll: true,
-          enabled: !isSelected,
-          startActionPane: isSelected
+          enabled: !isSelected && !isMultiSelectMode,
+          startActionPane: isSelected || isMultiSelectMode
               ? null
               : ActionPane(
                   motion: const DrawerMotion(),
-                  extentRatio: 0.28,
+                  extentRatio: transaction.deletedAt == null ? 0.56 : 0.28,
                   children: [
                     SlidableAction(
                       onPressed: AppHaptics.wrapSlidable(
@@ -89,9 +92,12 @@ class TransactionRow extends StatelessWidget {
                       label: 'Edit',
                       borderRadius: BorderRadius.circular(12),
                     ),
+                    if (transaction.deletedAt == null)
+                      TransactionDuplicateAction(
+                          transaction: transaction, slidable: true),
                   ],
                 ),
-          endActionPane: isSelected
+          endActionPane: isSelected || isMultiSelectMode
               ? null
               : ActionPane(
                   motion: const DrawerMotion(),

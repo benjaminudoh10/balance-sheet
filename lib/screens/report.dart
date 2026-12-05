@@ -416,6 +416,7 @@ List<Widget> _buildGroupedTransactionSlivers(
                   transaction: t,
                   applySlidablePeek: peek,
                   isSelected: c.selectedTransactionIds.contains(t.id),
+                  isMultiSelectMode: c.isMultiSelectMode,
                   onTap: () {
                     if (c.isMultiSelectMode) {
                       AppHaptics.selection();
@@ -458,6 +459,7 @@ List<Widget> _buildGroupedTransactionSlivers(
                         transaction: t0,
                         applySlidablePeek: peekLeft,
                         isSelected: c.selectedTransactionIds.contains(t0.id),
+                        isMultiSelectMode: c.isMultiSelectMode,
                         onTap: () {
                           if (c.isMultiSelectMode) {
                             AppHaptics.selection();
@@ -481,6 +483,7 @@ List<Widget> _buildGroupedTransactionSlivers(
                             applySlidablePeek: false,
                             isSelected:
                                 c.selectedTransactionIds.contains(t1.id),
+                            isMultiSelectMode: c.isMultiSelectMode,
                             onTap: () {
                               if (c.isMultiSelectMode) {
                                 AppHaptics.selection();
