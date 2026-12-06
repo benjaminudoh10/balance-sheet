@@ -128,6 +128,44 @@ and install the release APK fresh.
 
 ## RELEASE NOTES
 
+### v1.2.0
+
+Transactions
+
+- Added transaction linking: connect an expense to one or more income/repayment transactions, including partial repayments. Search the full history by description or contact, with matching contacts shown first, then preview and adjust the amount before saving. ([#2](https://github.com/benjaminudoh10/balance-sheet/issues/2))
+- View matched and remaining amounts in Transaction Details, open linked transactions, or unlink them. Transaction lists now show an indicator for linked records.
+- Prevent duplicate links and allocations above either transaction's available amount. Linked transactions cannot change type or reduce their amount below the reserved total without unlinking first.
+- Moving either transaction to Trash pauses the reporting adjustment while reserving its linked amount. Restoring it reactivates the adjustment; permanent deletion removes its links.
+- Added **Duplicate** actions in transaction lists and Transaction Details. Copies use the current date and time while preserving the saved description, type, amount, currency, category, contact, and tags. Copies start without repayment links, and transactions in Trash cannot be duplicated. ([#3](https://github.com/benjaminudoh10/balance-sheet/issues/3))
+
+Reports, Budgets & Insights
+
+- Exclude matched repayment amounts from income and expense totals, budget spending, category/contact breakdowns, and spending insights. For example, an expense of 10,000 linked to a repayment of 4,000 contributes 6,000 to expenses and zero to income.
+- Apply each adjustment to the original transaction's period, including when its linked counterpart falls outside the selected dates or filters. Original amounts, entry currencies, and dates are preserved; ledger balance and cash-movement summaries continue to use recorded amounts.
+- Refresh affected summaries after transaction changes while preserving report filters, and prevent duplicate rows when filtering a transaction by multiple tags. Budget completion calculations now account for linked amounts and tag-based spending trackers.
+- Updated PDF exports to explain repayment adjustments, show recorded amounts alongside the amounts counted in local-currency totals, and use adjusted values for top expenses.
+
+App Unlock
+
+- Return to the current screen after PIN or biometric unlock, preserving navigation, selected tabs, and unfinished form entries. Failed PIN attempts keep the previous view intact, and back navigation cannot bypass the lock screen. ([#4](https://github.com/benjaminudoh10/balance-sheet/issues/4))
+
+Investments
+
+- Use the app's custom date picker when adding or editing Other Investment entries, with consistent styling and haptic feedback. ([#6](https://github.com/benjaminudoh10/balance-sheet/issues/6))
+- Prevent repeated taps or keyboard submissions from saving an Other Investment or entry more than once. Show a saving indicator, disable editing during submission, and preserve entered values after a failed save. ([#7](https://github.com/benjaminudoh10/balance-sheet/issues/7))
+- Reduce save delays by refreshing Other Investment data without recalculating unrelated stock metrics and portfolio history. If saving succeeds but refreshing fails, show a saved confirmation with refresh guidance.
+
+Backup & Data Integrity
+
+- Include transaction links in backup export/import, preserving both active and paused allocations. Older backups without links remain supported; invalid link data causes the database import to roll back.
+- Upgrade the database to version 6 to store transaction links and calculate adjusted reporting amounts without changing existing transaction records.
+
+Build & Maintenance
+
+- Updated iOS lifecycle, plugin registration, CocoaPods, and Xcode settings for iPhone simulator testing on Xcode 27. Simulator builds use an iOS 15 minimum; the device deployment target remains iOS 14.
+- Added a GitHub Actions workflow to sync `main` into `dev`, with a sync pull request when merge conflicts need resolution.
+- Expanded regression coverage for unlock behavior, investment saves, transaction duplication, linking, reporting, migrations, and backups. Validation completed with **216 passing tests**, clean Dart analysis, and iPhone 18 Pro simulator checks.
+
 ### v1.1.6
 
 Investments
