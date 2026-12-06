@@ -70,8 +70,8 @@ Future<void> showEditModal(Transaction transaction, String contactName) async {
         (transaction.amount / 100).toStringAsFixed(2);
   }
   transactionController.entryDateTime.value = transaction.date;
-  transactionController
-      .applyAmountFieldText(transactionController.amountController.value.text);
+  // Keep the saved LCY value until the amount or entry currency is changed.
+  // Merely opening an edit must not apply today's exchange rate to an old entry.
 
   final BuildContext context = Get.context!;
   final AppPalette p = AppPalette.of(context);

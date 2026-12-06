@@ -110,16 +110,30 @@ class _EntryDateTimeField extends StatelessWidget {
   }
 }
 
-class IncomeForm extends StatelessWidget {
-  IncomeForm({super.key, required this.type, this.transaction});
+class IncomeForm extends StatefulWidget {
+  const IncomeForm({super.key, required this.type, this.transaction});
 
   final TransactionType type;
   final Transaction? transaction;
+
+  @override
+  State<IncomeForm> createState() => _IncomeFormState();
+}
+
+class _IncomeFormState extends State<IncomeForm> {
   final TransactionController _transactionController = Get.find();
+  late TransactionType _type;
+  bool _saving = false;
 
-  bool get _isIncome => type == TransactionType.income;
+  @override
+  void initState() {
+    super.initState();
+    _type = widget.type;
+  }
 
-  String get _verb => transaction != null ? 'Update' : 'Add';
+  bool get _isIncome => _type == TransactionType.income;
+
+  String get _verb => widget.transaction != null ? 'Update' : 'Add';
 
   String get _typeLabel => _isIncome ? 'Income' : 'Expense';
 
@@ -199,7 +213,7 @@ class IncomeForm extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                transaction != null
+                                widget.transaction != null
                                     ? 'Edit the details below.'
                                     : 'Add amount, category, and when it occurred.',
                                 style: Theme.of(context)
@@ -230,6 +244,52 @@ class IncomeForm extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 14),
+                    if (widget.transaction != null)
+                      _FormSection(
+                        label: 'Type',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SegmentedButton<TransactionType>(
+                              segments: const [
+                                ButtonSegment(
+                                  value: TransactionType.income,
+                                  icon: Icon(Icons.trending_up_rounded),
+                                  label: Text('Income'),
+                                ),
+                                ButtonSegment(
+                                  value: TransactionType.expenditure,
+                                  icon: Icon(Icons.trending_down_rounded),
+                                  label: Text('Expense'),
+                                ),
+                              ],
+                              selected: {_type},
+                              onSelectionChanged: _saving ||
+                                      widget.transaction!.linkedAmountMinor > 0
+                                  ? null
+                                  : (selected) {
+                                      AppHaptics.selection();
+                                      setState(() => _type = selected.single);
+                                    },
+                              style: SegmentedButton.styleFrom(
+                                selectedBackgroundColor: accent,
+                                selectedForegroundColor:
+                                    _isIncome ? Colors.black87 : Colors.white,
+                              ),
+                            ),
+                            if (widget.transaction!.linkedAmountMinor > 0) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                'Unlink this transaction in Details before changing its type.',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall!
+                                    .copyWith(color: p.textSecondary),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     _FormSection(
                       label: 'Description',
                       child: DescriptionInput(compact: true),
@@ -280,71 +340,90 @@ class IncomeForm extends StatelessWidget {
                         color: validInput() ? accent : p.surfaceElevated,
                         borderRadius: BorderRadius.circular(26),
                         child: InkWell(
-                          onTap: () async {
-                            AppHaptics.light();
-                            if (!validInput()) {
-                              AppSnack.show(
-                                'Error',
-                                'All fields are required',
-                                colorText: p.textPrimary,
-                                snackPosition: SnackPosition.TOP,
-                                backgroundColor: p.coral.withValues(alpha: 0.9),
-                              );
-                              return;
-                            }
+                          onTap: _saving
+                              ? null
+                              : () async {
+                                  if (_saving) return;
+                                  AppHaptics.light();
+                                  if (!validInput()) {
+                                    AppSnack.show(
+                                      'Error',
+                                      'All fields are required',
+                                      colorText: p.textPrimary,
+                                      snackPosition: SnackPosition.TOP,
+                                      backgroundColor:
+                                          p.coral.withValues(alpha: 0.9),
+                                    );
+                                    return;
+                                  }
 
-                            final bool isFcy =
-                                _transactionController.amountEntryIsFcy.value;
-                            final int entryMinor = isFcy
-                                ? _transactionController.entryAmountMinor.value
-                                : _transactionController.amount.value;
-                            final Transaction tx = Transaction(
-                              description:
-                                  _transactionController.description.value,
-                              type: type,
-                              amount: _transactionController.amount.value,
-                              category: _transactionController.category.value,
-                              contactId:
-                                  _transactionController.contact.value?.id ?? 0,
-                              date: _transactionController.entryDateTime.value,
-                              entryIsFcy: isFcy,
-                              entryAmountMinor: entryMinor,
-                            );
-                            if (transaction != null) {
-                              await _transactionController.updateTransaction(
-                                tx,
-                                transaction!,
-                              );
-                            } else {
-                              await _transactionController.addTransaction(tx);
-                            }
-                          },
+                                  final bool isFcy = _transactionController
+                                      .amountEntryIsFcy.value;
+                                  final int entryMinor = isFcy
+                                      ? _transactionController
+                                          .entryAmountMinor.value
+                                      : _transactionController.amount.value;
+                                  final Transaction tx = Transaction(
+                                    description: _transactionController
+                                        .description.value,
+                                    type: _type,
+                                    amount: _transactionController.amount.value,
+                                    category:
+                                        _transactionController.category.value,
+                                    contactId: _transactionController
+                                            .contact.value?.id ??
+                                        0,
+                                    date: _transactionController
+                                        .entryDateTime.value,
+                                    entryIsFcy: isFcy,
+                                    entryAmountMinor: entryMinor,
+                                  );
+                                  setState(() => _saving = true);
+                                  FocusScope.of(context).unfocus();
+                                  try {
+                                    if (widget.transaction != null) {
+                                      await _transactionController
+                                          .updateTransaction(
+                                        tx,
+                                        widget.transaction!,
+                                      );
+                                    } else {
+                                      await _transactionController
+                                          .addTransaction(tx);
+                                    }
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => _saving = false);
+                                    }
+                                  }
+                                },
                           borderRadius: BorderRadius.circular(26),
                           child: Center(
-                            child:
-                                _transactionController.addingTransaction.value
-                                    ? SpinKitThreeBounce(
-                                        color: validInput()
-                                            ? (_isIncome
-                                                ? Colors.black87
-                                                : Colors.white)
-                                            : p.textSecondary,
-                                        size: 20,
-                                      )
-                                    : Text(
-                                        '$_verb $_typeLabel',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleLarge!
-                                            .copyWith(
-                                              color: validInput()
-                                                  ? (_isIncome
-                                                      ? Colors.black87
-                                                      : Colors.white)
-                                                  : p.textSecondary,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
+                            child: _saving ||
+                                    _transactionController
+                                        .addingTransaction.value
+                                ? SpinKitThreeBounce(
+                                    color: validInput()
+                                        ? (_isIncome
+                                            ? Colors.black87
+                                            : Colors.white)
+                                        : p.textSecondary,
+                                    size: 20,
+                                  )
+                                : Text(
+                                    '$_verb $_typeLabel',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge!
+                                        .copyWith(
+                                          color: validInput()
+                                              ? (_isIncome
+                                                  ? Colors.black87
+                                                  : Colors.white)
+                                              : p.textSecondary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                  ),
                           ),
                         ),
                       ),
