@@ -14,6 +14,8 @@ class Transaction {
     this.entryAmountMinor = 0,
     this.deletedAt,
     this.tags = const [],
+    this.linkedAmountMinor = 0,
+    this.matchedAmountMinor = 0,
   });
 
   @override
@@ -42,6 +44,15 @@ class Transaction {
   final DateTime? deletedAt;
 
   final List<Tag> tags;
+
+  /// Capacity reserved by all links, including links suspended by Trash.
+  final int linkedAmountMinor;
+
+  /// Principal excluded from income/expense totals while both records are active.
+  final int matchedAmountMinor;
+
+  int get availableToLinkMinor => amount - linkedAmountMinor;
+  int get reportAmountMinor => amount - matchedAmountMinor;
 
   Map<String, dynamic> toJson() {
     return {
@@ -94,6 +105,8 @@ class Transaction {
           ? DateTime.fromMillisecondsSinceEpoch(rawDeletedAt)
           : null,
       tags: tags,
+      linkedAmountMinor: data['linkedAmountMinor'] as int? ?? 0,
+      matchedAmountMinor: data['matchedAmountMinor'] as int? ?? 0,
     );
   }
 }

@@ -26,16 +26,10 @@ bool expenditureMatchesBudgetLine(
   final String cat = line.categoryKey.trim();
   final bool useCat = cat.isNotEmpty;
   final bool useContact = line.contactId > 0;
-  if (!useCat && !useContact) {
-    return false;
-  }
-  if (useCat && useContact) {
-    return t.category == cat || t.contactId == line.contactId;
-  }
-  if (useCat) {
-    return t.category == cat;
-  }
-  return t.contactId == line.contactId;
+  final bool useTag = line.tagId > 0;
+  return (useCat && t.category == cat) ||
+      (useContact && t.contactId == line.contactId) ||
+      (useTag && t.tags.any((tag) => tag.id == line.tagId));
 }
 
 int lineContributionForMonth(
@@ -44,5 +38,7 @@ int lineContributionForMonth(
   int startMs,
   int endMs,
 ) {
-  return expenditureMatchesBudgetLine(t, line, startMs, endMs) ? t.amount : 0;
+  return expenditureMatchesBudgetLine(t, line, startMs, endMs)
+      ? t.reportAmountMinor
+      : 0;
 }

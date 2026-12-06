@@ -35,6 +35,7 @@ Future<void> notifyBudgetCompletionsAfterTransactionSave(
         range.endMs,
         categoryKey: line.categoryKey.isEmpty ? null : line.categoryKey,
         contactId: line.contactId > 0 ? line.contactId : null,
+        tagId: line.tagId > 0 ? line.tagId : null,
       );
 
       int spentBefore = spentAfter;

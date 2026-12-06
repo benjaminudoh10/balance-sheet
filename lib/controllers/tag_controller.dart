@@ -1,4 +1,5 @@
 import 'package:balance_sheet/database/operations.dart' as db_ops;
+import 'package:balance_sheet/controllers/transaction_controller.dart';
 import 'package:balance_sheet/models/tag.dart';
 import 'package:balance_sheet/models/transaction.dart';
 import 'package:get/get.dart';
@@ -67,7 +68,8 @@ class TagController extends GetxController {
 
     await db_ops.updateTransaction(updatedTransaction);
 
-    // We need to notify the UI that the transaction has changed.
-    // If we're using GetX controllers for transactions, they should be updated.
+    if (Get.isRegistered<TransactionController>()) {
+      await Get.find<TransactionController>().refreshTransactionViews();
+    }
   }
 }

@@ -1,6 +1,7 @@
 import 'package:balance_sheet/constants/category.dart';
 import 'package:balance_sheet/constants/colors.dart';
 import 'package:balance_sheet/controllers/app_controller.dart';
+import 'package:balance_sheet/controllers/transaction_controller.dart';
 import 'package:balance_sheet/database/operations.dart' as db;
 import 'package:balance_sheet/enums.dart';
 import 'package:balance_sheet/models/contact.dart';
@@ -78,8 +79,12 @@ class ReportController extends GetxController {
     }
     final int count = selectedTransactionIds.length;
     clearSelection();
-    await getTransactions();
-    await getTransactionTotal();
+    if (Get.isRegistered<TransactionController>()) {
+      await Get.find<TransactionController>().refreshTransactionViews();
+    } else {
+      await getTransactions();
+      await getTransactionTotal();
+    }
 
     AppSnack.show(
       "Successful",

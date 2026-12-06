@@ -5,6 +5,7 @@ import 'package:balance_sheet/models/budget_month.dart';
 import 'package:balance_sheet/models/contact.dart';
 import 'package:balance_sheet/models/tag.dart';
 import 'package:balance_sheet/models/transaction.dart';
+import 'package:balance_sheet/models/transaction_link.dart';
 import 'package:sqflite/sqflite.dart' hide Transaction;
 
 Future<Transaction?> getTransactionById(int id) async {
@@ -15,7 +16,7 @@ Future<Transaction?> getTransactionById(int id) async {
 Future<Transaction?> _getTransactionById(
     DatabaseExecutor dbClient, int id) async {
   final List<Map<String, dynamic>> maps = await dbClient.query(
-    DBConstants.TRANSACTION,
+    DBConstants.TRANSACTION_REPORTING,
     where: "id = ?",
     whereArgs: [id],
     limit: 1,
@@ -156,6 +157,14 @@ Future<int> updateTransaction(Transaction transaction) async {
   }
 
   return await dbClient.transaction((txn) async {
+    final previous = await _getTransactionById(txn, transaction.id);
+    if (previous != null &&
+        previous.linkedAmountMinor > 0 &&
+        (transaction.amount < previous.linkedAmountMinor ||
+            transaction.type != previous.type)) {
+      throw const TransactionLinkException(
+          'Unlink this transaction before reducing its amount below the linked total or changing its type.');
+    }
     int res = await txn.update(
       DBConstants.TRANSACTION,
       data,
@@ -195,7 +204,8 @@ Future<List<Transaction>> getAllTransactions(
   int? offset,
 }) async {
   var dbClient = await AppDb().db;
-  String query = "SELECT t.* FROM ${DBConstants.TRANSACTION} t ";
+  String query =
+      "SELECT DISTINCT t.* FROM ${DBConstants.TRANSACTION_REPORTING} t ";
 
   if (tagIds != null && tagIds.isNotEmpty) {
     query +=
@@ -296,9 +306,9 @@ Future<Map<String, int>> getExpenseForTimePeriod(
   }
 
   final totalExpenses = await dbClient.rawQuery(
-      "SELECT SUM(amount) as total FROM ${DBConstants.TRANSACTION} WHERE type = 'expenditure' AND $baseWhere");
+      "SELECT SUM(reportAmountMinor) as total FROM ${DBConstants.TRANSACTION_REPORTING} WHERE type = 'expenditure' AND $baseWhere");
   final totalIncome = await dbClient.rawQuery(
-      "SELECT SUM(amount) as total FROM ${DBConstants.TRANSACTION} WHERE type = 'income' AND $baseWhere");
+      "SELECT SUM(reportAmountMinor) as total FROM ${DBConstants.TRANSACTION_REPORTING} WHERE type = 'income' AND $baseWhere");
 
   return {
     'expenses': (totalExpenses[0]['total'] as int?) ?? 0,
@@ -394,10 +404,11 @@ Future<Map<String, int>> getExpenseTotalsByCategory(
   final dbClient = await AppDb().db;
   final rows = await dbClient.rawQuery(
     '''
-    SELECT category, SUM(amount) AS total
-    FROM ${DBConstants.TRANSACTION}
+    SELECT category, SUM(reportAmountMinor) AS total
+    FROM ${DBConstants.TRANSACTION_REPORTING}
     WHERE type = 'expenditure' AND date >= ? AND date <= ? AND deletedAt IS NULL
     GROUP BY category
+    HAVING total > 0
     ORDER BY total DESC
     ''',
     [startMs, endMs],
@@ -452,7 +463,7 @@ Future<int> getExpenditureTotalFiltered(
   where.write(' AND (${orClauses.join(' OR ')})');
 
   final List<Map<String, dynamic>> rows = await dbClient.rawQuery(
-    'SELECT COALESCE(SUM(amount), 0) AS total FROM ${DBConstants.TRANSACTION} WHERE ${where.toString()}',
+    'SELECT COALESCE(SUM(reportAmountMinor), 0) AS total FROM ${DBConstants.TRANSACTION_REPORTING} WHERE ${where.toString()}',
     args,
   );
   final Object? t = rows.first['total'];
@@ -467,9 +478,10 @@ Future<List<Transaction>> getTopExpenditures(
   final dbClient = await AppDb().db;
   final rows = await dbClient.rawQuery(
     '''
-    SELECT * FROM ${DBConstants.TRANSACTION}
+    SELECT * FROM ${DBConstants.TRANSACTION_REPORTING}
     WHERE type = 'expenditure' AND date >= ? AND date <= ? AND deletedAt IS NULL
-    ORDER BY amount DESC, date DESC
+      AND reportAmountMinor > 0
+    ORDER BY reportAmountMinor DESC, date DESC
     LIMIT ?
     ''',
     [startMs, endMs, limit],
@@ -608,11 +620,12 @@ Future<Map<int, int>> getExpenditureTotalsByContact(
   final dbClient = await AppDb().db;
   final List<Map<String, dynamic>> rows = await dbClient.rawQuery(
     '''
-    SELECT contactId AS cid, SUM(amount) AS total
-    FROM ${DBConstants.TRANSACTION}
+    SELECT contactId AS cid, SUM(reportAmountMinor) AS total
+    FROM ${DBConstants.TRANSACTION_REPORTING}
     WHERE type = 'expenditure' AND date >= ? AND date <= ?
       AND contactId IS NOT NULL AND contactId > 0 AND deletedAt IS NULL
     GROUP BY contactId
+    HAVING total > 0
     ''',
     <Object>[startMs, endMs],
   );

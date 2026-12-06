@@ -189,8 +189,8 @@ class InsightsController extends GetxController {
       useMonthlyBuckets ? 'Net per month' : 'Net per day';
 
   String get netTrendSeriesSubtitle => useMonthlyBuckets
-      ? 'Income minus expenses, by calendar month'
-      : 'Income minus expenses, by calendar day';
+      ? 'Money received minus money sent, including linked repayments, by month'
+      : 'Money received minus money sent, including linked repayments, by day';
 
   /// Header used for the leading column of the net-trend table in PDF exports.
   String get netTrendBucketHeader => useMonthlyBuckets ? 'Month' : 'Date';
@@ -461,9 +461,9 @@ class InsightsController extends GetxController {
       final DateTime ws = _startOfWeekMonday(t.date);
       final _IncomeExpense w = agg.putIfAbsent(ws, _IncomeExpense.new);
       if (t.type == TransactionType.income) {
-        w.income += t.amount;
+        w.income += t.reportAmountMinor;
       } else {
-        w.expense += t.amount;
+        w.expense += t.reportAmountMinor;
       }
     }
 
@@ -490,9 +490,9 @@ class InsightsController extends GetxController {
       final DateTime ms = _startOfMonth(t.date);
       final _IncomeExpense m = agg.putIfAbsent(ms, _IncomeExpense.new);
       if (t.type == TransactionType.income) {
-        m.income += t.amount;
+        m.income += t.reportAmountMinor;
       } else {
-        m.expense += t.amount;
+        m.expense += t.reportAmountMinor;
       }
     }
 
@@ -571,18 +571,19 @@ class InsightsController extends GetxController {
     final Map<int, int> expenseByContact = {};
 
     for (final Transaction t in txns) {
+      if (t.reportAmountMinor <= 0) continue;
       if (t.type == TransactionType.expenditure) {
         _expenseTransactionCount++;
         final DateTime d = DateTime(t.date.year, t.date.month, t.date.day);
-        expenseByDay[d] = (expenseByDay[d] ?? 0) + t.amount;
+        expenseByDay[d] = (expenseByDay[d] ?? 0) + t.reportAmountMinor;
         if (t.contactId > 0) {
           expenseByContact[t.contactId] =
-              (expenseByContact[t.contactId] ?? 0) + t.amount;
+              (expenseByContact[t.contactId] ?? 0) + t.reportAmountMinor;
         }
       } else if (t.type == TransactionType.income) {
         _incomeTransactionCount++;
         if (_largestIncomeInRange == null ||
-            t.amount > _largestIncomeInRange!.amount) {
+            t.reportAmountMinor > _largestIncomeInRange!.reportAmountMinor) {
           _largestIncomeInRange = t;
         }
       }
@@ -778,13 +779,13 @@ class InsightsController extends GetxController {
     if (topExpenses.isNotEmpty) {
       final Transaction t = topExpenses.first;
       lines.add(
-          'Largest expense: ${formatTransactionDisplayAmount(t)} · ${t.description}.');
+          'Largest expense: ${formatAmount(t.reportAmountMinor)} · ${t.description}.');
     }
 
     if (_largestIncomeInRange != null && inc > 0) {
       final Transaction t = _largestIncomeInRange!;
       lines.add(
-          'Largest income: ${formatTransactionDisplayAmount(t)} · ${t.description}.');
+          'Largest income: ${formatAmount(t.reportAmountMinor)} · ${t.description}.');
     }
 
     if (_topContactExpense != null && _topContactExpense!.value > 0) {

@@ -11,5 +11,7 @@ class DBConstants {
   static const OTHER_ASSET_LINE_ITEM = "other_asset_line_items";
   static const TAG = "tags";
   static const TRANSACTION_TAG = "transaction_tags";
-  static const int DB_VERSION = 5;
+  static const TRANSACTION_LINK = "transaction_links";
+  static const TRANSACTION_REPORTING = "transaction_reporting";
+  static const int DB_VERSION = 6;
 }

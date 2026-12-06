@@ -1,5 +1,6 @@
 import 'package:balance_sheet/constants/category.dart';
 import 'package:balance_sheet/controllers/currency_controller.dart';
+import 'package:balance_sheet/controllers/transaction_controller.dart';
 import 'package:balance_sheet/database/operations.dart' as db_ops;
 import 'package:balance_sheet/dialogs/transaction_actions.dart';
 import 'package:balance_sheet/enums.dart';
@@ -11,6 +12,7 @@ import 'package:balance_sheet/widgets/category_pill_label.dart';
 import 'package:balance_sheet/widgets/midnight_grid_painter.dart';
 import 'package:balance_sheet/widgets/tag_selector.dart';
 import 'package:balance_sheet/widgets/transaction_duplicate_action.dart';
+import 'package:balance_sheet/widgets/transaction_links_section.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -27,17 +29,33 @@ class TransactionDetailScreen extends StatefulWidget {
 
 class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
   late final Rx<Transaction> _transaction;
+  late final Worker _revisionWorker;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     _transaction = widget.transaction.obs;
+    _revisionWorker = ever(
+        Get.find<TransactionController>().transactionRevision,
+        (_) => _reloadTransaction());
+  }
+
+  @override
+  void dispose() {
+    _revisionWorker.dispose();
+    super.dispose();
   }
 
   Future<void> _reloadTransaction() async {
-    final updated = await db_ops.getTransactionById(_transaction.value.id);
-    if (updated != null) {
-      _transaction.value = updated;
+    final generation = ++_loadGeneration;
+    try {
+      final updated = await db_ops.getTransactionById(_transaction.value.id);
+      if (mounted && generation == _loadGeneration && updated != null) {
+        _transaction.value = updated;
+      }
+    } catch (error) {
+      debugPrint('Could not refresh transaction details: $error');
     }
   }
 
@@ -151,6 +169,23 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
                       label: 'Time',
                       value: DateFormat.jm().format(tx.date),
                       icon: Icons.access_time_rounded,
+                    ),
+                    const SizedBox(height: 32),
+                    TransactionLinksSection(
+                      transaction: tx,
+                      onOpen: (other) async {
+                        final full = await db_ops.getTransactionById(other.id);
+                        if (!mounted ||
+                            full == null ||
+                            full.deletedAt != null) {
+                          return;
+                        }
+                        // A linked transaction uses the same detail screen route.
+                        await Get.to(
+                            () => TransactionDetailScreen(transaction: full),
+                            preventDuplicates: false);
+                        if (mounted) await _reloadTransaction();
+                      },
                     ),
                     const SizedBox(height: 32),
                     _TagsSection(

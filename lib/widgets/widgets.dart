@@ -207,6 +207,17 @@ class TransactionRow extends StatelessWidget {
                                               color: p.textSecondary,
                                             ),
                                           ),
+                                          if (transaction.linkedAmountMinor > 0)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                  left: 6),
+                                              child: Tooltip(
+                                                message:
+                                                    'Linked · ${formatAmount(transaction.reportAmountMinor)} counted in totals',
+                                                child: Icon(Icons.link_rounded,
+                                                    color: p.mint, size: 16),
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ],

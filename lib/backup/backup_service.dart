@@ -12,6 +12,9 @@ import 'package:balance_sheet/controllers/investment_controller.dart';
 import 'package:balance_sheet/controllers/tag_controller.dart';
 import 'package:balance_sheet/controllers/transaction_controller.dart';
 import 'package:balance_sheet/database/db.dart';
+import 'package:balance_sheet/database/transaction_link_operations.dart'
+    as transaction_links;
+import 'package:balance_sheet/models/transaction_link.dart';
 import 'package:balance_sheet/database/investment_operations.dart' as inv_db;
 import 'package:balance_sheet/models/budget_line.dart';
 import 'package:balance_sheet/models/budget_month.dart';
@@ -132,6 +135,8 @@ class BackupService {
       'otherAssetLineItems': otherAssetLineItemRows,
       'tags': tagRows,
       'transactionTags': transactionTagRows,
+      'transactionLinks':
+          await dbClient.query(DBConstants.TRANSACTION_LINK, orderBy: 'id ASC'),
       'preferences': preferences,
       'savedViews': savedViewsRoot,
     };
@@ -344,6 +349,26 @@ class BackupService {
     final Set<int> txnIds =
         transactions.map((txn_model.Transaction t) => t.id).toSet();
 
+    final List<Map<String, dynamic>> transactionLinks = [];
+    final rawLinks = map['transactionLinks'];
+    if (rawLinks != null) {
+      if (rawLinks is! List) {
+        throw BackupException('Invalid transaction links.');
+      }
+      for (final row in rawLinks) {
+        if (row is! Map ||
+            row['id'] is! int ||
+            (row['id'] as int) <= 0 ||
+            row['expense_id'] is! int ||
+            row['income_id'] is! int ||
+            row['amount_minor'] is! int ||
+            row['created_at'] is! int) {
+          throw BackupException('Invalid transaction link values.');
+        }
+        transactionLinks.add(Map<String, dynamic>.from(row));
+      }
+    }
+
     // Filter out orphaned transaction-tag mappings from the backup payload.
     // This makes the import resilient to "dirty" backups that might contain mappings
     // referencing transactions or tags that were deleted (e.g. if foreign keys were off).
@@ -369,7 +394,8 @@ class BackupService {
         investmentLots.length +
         investmentPrices.length +
         tags.length +
-        transactionTags.length;
+        transactionTags.length +
+        transactionLinks.length;
     int inserted = 0;
 
     // Snapshots progress against the global insert total so the dialog's
@@ -389,6 +415,7 @@ class BackupService {
 
     final Database dbClient = await AppDb().db;
     await dbClient.transaction((Transaction sqlTxn) async {
+      await sqlTxn.delete(DBConstants.TRANSACTION_LINK);
       await sqlTxn.delete(DBConstants.TRANSACTION_TAG);
       await sqlTxn.delete(DBConstants.TAG);
       await sqlTxn.delete(DBConstants.INVESTMENT_LOT);
@@ -442,6 +469,24 @@ class BackupService {
       }
       if (transactions.isNotEmpty) {
         await tickProgress('Restoring transactions', force: true);
+      }
+
+      for (final link in transactionLinks) {
+        try {
+          await transaction_links.insertTransactionLink(
+            sqlTxn,
+            id: link['id'] as int,
+            expenseId: link['expense_id'] as int,
+            incomeId: link['income_id'] as int,
+            amountMinor: link['amount_minor'] as int,
+            createdAt: link['created_at'] as int,
+            allowTrashed: true,
+          );
+        } on TransactionLinkException catch (error) {
+          throw BackupException('Invalid transaction link: ${error.message}');
+        }
+        inserted++;
+        await tickProgress('Restoring transaction links');
       }
 
       for (final Map<String, dynamic> r in transactionTags) {

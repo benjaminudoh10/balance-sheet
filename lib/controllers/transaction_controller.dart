@@ -5,9 +5,12 @@ import 'package:balance_sheet/controllers/budget_controller.dart';
 import 'package:balance_sheet/controllers/insights_controller.dart';
 import 'package:balance_sheet/controllers/report_controller.dart';
 import 'package:balance_sheet/database/operations.dart' as db;
+import 'package:balance_sheet/database/transaction_link_operations.dart'
+    as links;
 import 'package:balance_sheet/services/budget_completion_notifier.dart';
 import 'package:balance_sheet/models/contact.dart';
 import 'package:balance_sheet/models/transaction.dart';
+import 'package:balance_sheet/models/transaction_link.dart';
 import 'package:balance_sheet/enums.dart';
 import 'package:balance_sheet/utils/app_snack.dart';
 import 'package:flutter/material.dart';
@@ -15,9 +18,13 @@ import 'package:get/get.dart';
 
 enum DuplicateTransactionResult { created, refreshFailed, unavailable, busy }
 
+enum TransactionLinkSaveResult { saved, refreshFailed, busy }
+
 class TransactionController extends GetxController {
   RxBool addingTransaction = false.obs;
   final RxBool duplicatingTransaction = false.obs;
+  final RxBool savingTransactionLink = false.obs;
+  final RxInt transactionRevision = 0.obs;
   RxString category = "savings".obs;
   RxString description = "".obs;
   var descController = TextEditingController().obs;
@@ -80,6 +87,46 @@ class TransactionController extends GetxController {
     contact.value = Contact(name: "");
   }
 
+  /// Re-read both ends of links and every dependent summary using current filters.
+  Future<void> refreshTransactionViews() async {
+    transactionRevision.value++;
+    await Future.wait<void>([
+      loadHomeScreenData(),
+      if (Get.isRegistered<ReportController>()) ...[
+        Get.find<ReportController>().getTransactions(),
+        Get.find<ReportController>().getTransactionTotal(),
+      ],
+    ]);
+  }
+
+  Future<TransactionLinkSaveResult> linkTransactions(
+          int sourceId, int targetId, int amountMinor) =>
+      _saveTransactionLink(
+          () => links.linkTransactions(sourceId, targetId, amountMinor));
+
+  Future<TransactionLinkSaveResult> unlinkTransactions(
+          int linkId, int sourceId) =>
+      _saveTransactionLink(() => links.unlinkTransactions(linkId, sourceId));
+
+  Future<TransactionLinkSaveResult> _saveTransactionLink(
+      Future<void> Function() write) async {
+    if (savingTransactionLink.value) return TransactionLinkSaveResult.busy;
+    savingTransactionLink.value = true;
+    try {
+      await write();
+      try {
+        await refreshTransactionViews();
+      } catch (error, stack) {
+        debugPrint(
+            'Link saved but refreshing transactions failed: $error\n$stack');
+        return TransactionLinkSaveResult.refreshFailed;
+      }
+      return TransactionLinkSaveResult.saved;
+    } finally {
+      savingTransactionLink.value = false;
+    }
+  }
+
   /// Duplicating does not navigate or alter the income/expense form's draft.
   Future<DuplicateTransactionResult> duplicateTransaction(
       Transaction source) async {
@@ -91,13 +138,7 @@ class TransactionController extends GetxController {
       if (copy == null) return DuplicateTransactionResult.unavailable;
       await notifyBudgetCompletionsAfterTransactionSave(copy);
       try {
-        await Future.wait<void>([
-          loadHomeScreenData(),
-          if (Get.isRegistered<ReportController>()) ...[
-            Get.find<ReportController>().getTransactions(),
-            Get.find<ReportController>().getTransactionTotal(),
-          ],
-        ]);
+        await refreshTransactionViews();
       } catch (error, stack) {
         // The write already succeeded; do not describe this as a failed copy.
         debugPrint(
@@ -132,7 +173,7 @@ class TransactionController extends GetxController {
     await notifyBudgetCompletionsAfterTransactionSave(transaction);
     Get.back();
 
-    await loadHomeScreenData();
+    await refreshTransactionViews();
     resetFieldValues();
   }
 
@@ -151,11 +192,18 @@ class TransactionController extends GetxController {
       tags: previousTransaction.tags,
     );
 
-    await db.updateTransaction(update);
-    await notifyBudgetCompletionsAfterTransactionSave(update,
-        previous: previousTransaction);
-    await loadHomeScreenData();
-    updateControllerDataAfterUpdate(update, previousTransaction);
+    final previous = await db.getTransactionById(previousTransaction.id);
+    try {
+      await db.updateTransaction(update);
+    } on TransactionLinkException catch (error) {
+      AppSnack.show('Cannot update', error.message);
+      return;
+    }
+    final saved = await db.getTransactionById(update.id);
+    await notifyBudgetCompletionsAfterTransactionSave(saved ?? update,
+        previous: previous ?? previousTransaction);
+    await refreshTransactionViews();
+    resetFieldValues();
     Get.back();
     AppSnack.show(
       "Successful",
@@ -180,16 +228,7 @@ class TransactionController extends GetxController {
 
     Get.back();
     if (res == 1) {
-      // remove txn from UI
-      transactions.value =
-          transactions.where((txn) => transaction.id != txn.id).toList();
-      updateControllerDataAfterDeletion(transaction);
-      if (Get.isRegistered<InsightsController>()) {
-        Get.find<InsightsController>().load();
-      }
-      if (Get.isRegistered<BudgetController>()) {
-        Get.find<BudgetController>().reloadFocusMonth();
-      }
+      await refreshTransactionViews();
 
       AppSnack.show(
         "Successful",
@@ -216,7 +255,7 @@ class TransactionController extends GetxController {
     if (res == 1) {
       trashedTransactions.value =
           trashedTransactions.where((t) => t.id != transaction.id).toList();
-      await loadHomeScreenData();
+      await refreshTransactionViews();
       AppSnack.show(
         "Restored",
         "Transaction restored successfully",
@@ -233,7 +272,7 @@ class TransactionController extends GetxController {
       await db.restoreTransactionFromTrash(id);
     }
     await loadTrashedTransactions(); // Reload the trashed list
-    await loadHomeScreenData(); // Refresh main data
+    await refreshTransactionViews();
     AppSnack.show(
       "Restored",
       "${ids.length} transaction(s) restored successfully",
@@ -252,6 +291,7 @@ class TransactionController extends GetxController {
     if (res == 1) {
       trashedTransactions.value =
           trashedTransactions.where((t) => t.id != transaction.id).toList();
+      await refreshTransactionViews();
       AppSnack.show(
         "Deleted",
         "Transaction permanently deleted",
@@ -268,6 +308,7 @@ class TransactionController extends GetxController {
       await db.permanentlyDeleteTransaction(id);
     }
     await loadTrashedTransactions(); // Reload the trashed list
+    await refreshTransactionViews();
     AppSnack.show(
       "Deleted",
       "${ids.length} transaction(s) permanently deleted",
@@ -280,6 +321,7 @@ class TransactionController extends GetxController {
   Future<void> emptyTrash() async {
     await db.emptyTrash();
     trashedTransactions.clear();
+    await refreshTransactionViews();
     AppSnack.show(
       "Trash Emptied",
       "All items in trash have been permanently removed.",

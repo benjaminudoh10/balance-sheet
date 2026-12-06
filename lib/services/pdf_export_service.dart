@@ -70,6 +70,8 @@ class PdfExportService {
         _SerialisableMetric('Transactions', '${allRows.length}', _ink.toInt()),
       ],
       details: <String, String>{
+        'Totals':
+            'Linked repayments are excluded from income and expenses. Recorded amounts are preserved.',
         'Period': controller.label.value,
         'Category': controller.category.value == 'Category'
             ? 'All categories'
@@ -85,16 +87,18 @@ class PdfExportService {
         'Category',
         'Contact',
         'Amount',
+        'Counted (local)',
       ],
       tableRows: allRows.map((Transaction t) {
         return <String>[
           DateFormat.yMMMd().format(t.date),
           t.type == TransactionType.income ? 'Income' : 'Expense',
-          _clip(t.description.isEmpty ? 'Untitled' : t.description, 42),
+          '${_clip(t.description.isEmpty ? 'Untitled' : t.description, 42)}${t.linkedAmountMinor > 0 ? '\nLinked: ${_formatPdfAmount(t.matchedAmountMinor)}${t.linkedAmountMinor > t.matchedAmountMinor ? ' (some links suspended)' : ''}' : ''}',
           _categoryLabel(t.category),
           contacts[t.contactId] ??
               (t.contactId > 0 ? 'Contact #${t.contactId}' : '-'),
           _formatPdfTransactionAmount(t),
+          _formatPdfAmount(t.reportAmountMinor),
         ];
       }).toList(),
     );
@@ -267,7 +271,7 @@ class PdfExportService {
               DateFormat.yMMMd().format(t.date),
               _clip(t.description.isEmpty ? 'Untitled' : t.description, 54),
               _categoryLabel(t.category),
-              _formatPdfTransactionAmount(t),
+              _formatPdfAmount(t.reportAmountMinor),
             ];
           }).toList(),
           emptyText: 'No expenses in this snapshot.',

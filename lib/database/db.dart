@@ -65,6 +65,7 @@ class AppDb {
         await db.execute(_sqlCreateOtherAssetLineItems);
         await db.execute(_sqlCreateTags);
         await db.execute(_sqlCreateTransactionTags);
+        await _createTransactionLinks(db);
       },
       onUpgrade: (Database db, int oldVersion, int newVersion) async {
         if (oldVersion < 2) {
@@ -103,10 +104,54 @@ class AppDb {
             });
           }
         }
+        if (oldVersion < 6) {
+          await _createTransactionLinks(db);
+        }
       },
     );
     return taskDb;
   }
+}
+
+Future<void> _createTransactionLinks(Database db) async {
+  await db.execute('''
+    CREATE TABLE ${DBConstants.TRANSACTION_LINK}(
+      id INTEGER PRIMARY KEY,
+      expense_id INTEGER NOT NULL REFERENCES ${DBConstants.TRANSACTION}(id) ON DELETE CASCADE,
+      income_id INTEGER NOT NULL REFERENCES ${DBConstants.TRANSACTION}(id) ON DELETE CASCADE,
+      amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+      created_at INTEGER NOT NULL,
+      UNIQUE(expense_id, income_id),
+      CHECK(expense_id != income_id)
+    )
+  ''');
+  await db.execute(
+      'CREATE INDEX transaction_links_income ON ${DBConstants.TRANSACTION_LINK}(income_id)');
+  // All links reserve capacity. Only links whose two records are active affect
+  // reporting, so Trash/restore can suspend/resume a link without over-allocation.
+  await db.execute('''
+    CREATE VIEW ${DBConstants.TRANSACTION_REPORTING} AS
+    SELECT t.*,
+      COALESCE(m.linked, 0) AS linkedAmountMinor,
+      COALESCE(m.matched, 0) AS matchedAmountMinor,
+      t.amount - COALESCE(m.matched, 0) AS reportAmountMinor
+    FROM ${DBConstants.TRANSACTION} t
+    LEFT JOIN (
+      SELECT l.transaction_id, SUM(l.amount_minor) AS linked,
+        SUM(CASE WHEN e.deletedAt IS NULL AND i.deletedAt IS NULL
+          THEN l.amount_minor ELSE 0 END) AS matched
+      FROM (
+        SELECT expense_id AS transaction_id, expense_id, income_id, amount_minor
+        FROM ${DBConstants.TRANSACTION_LINK}
+        UNION ALL
+        SELECT income_id AS transaction_id, expense_id, income_id, amount_minor
+        FROM ${DBConstants.TRANSACTION_LINK}
+      ) l
+      JOIN ${DBConstants.TRANSACTION} e ON e.id = l.expense_id
+      JOIN ${DBConstants.TRANSACTION} i ON i.id = l.income_id
+      GROUP BY l.transaction_id
+    ) m ON m.transaction_id = t.id
+  ''');
 }
 
 const String _sqlCreateTags = '''
