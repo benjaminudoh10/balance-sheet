@@ -128,6 +128,18 @@ and install the release APK fresh.
 
 ## RELEASE NOTES
 
+### v1.2.1
+
+Transactions
+
+- Change an existing transaction from **Income** to **Expense**, or vice versa, using the type selector in the edit form. The form's label and color update to reflect the selection, while the amount, currency, date, category, contact, and tags are preserved. ([#8](https://github.com/benjaminudoh10/balance-sheet/issues/8))
+- Show guidance for linked transactions: remove their repayment links in Transaction Details before changing type.
+- Show a saving indicator and disable repeated submissions and type changes while a transaction save is in progress.
+
+Fixes
+
+- Preserve the recorded local-currency amount when opening a foreign-currency transaction for editing. Changing its type or other details no longer reapplies the current exchange rate unless the amount or entry currency is changed.
+
 ### v1.2.0
 
 Transactions
