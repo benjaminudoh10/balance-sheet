@@ -92,7 +92,7 @@ class _StoryPainter extends CustomPainter {
     final t = motion.value;
     final paint = Paint()..color = primary;
     canvas.clipRect(Offset.zero & size);
-    switch (variant % 6) {
+    switch (variant % 7) {
       case 0: // Snow and stars.
         for (var i = 0; i < 26; i++) {
           final x = ((i * 0.381 + math.sin(t * math.pi * 2 + i) * 0.035) % 1) *
@@ -119,14 +119,14 @@ class _StoryPainter extends CustomPainter {
               20.0 + i * 9,
               paint);
         }
-      case 3: // Flowing waves.
+      case 3: // Quiet waves below the monthly chart.
         paint.style = PaintingStyle.stroke;
-        paint.strokeWidth = 10;
-        for (var i = 0; i < 7; i++) {
+        paint.strokeWidth = 4;
+        for (var i = 0; i < 3; i++) {
           final path = Path();
           for (var x = 0.0; x <= size.width + 8; x += 8) {
-            final y = size.height * (0.1 + i * 0.15) +
-                math.sin(x / 95 + t * math.pi * 2 + i) * 24;
+            final y = size.height * (0.82 + i * 0.08) +
+                math.sin(x / 120 + t * math.pi * 2 + i) * 14;
             if (x == 0) {
               path.moveTo(x, y);
             } else {
@@ -157,6 +157,15 @@ class _StoryPainter extends CustomPainter {
           canvas.rotate(t * math.pi * 2 + i);
           canvas.drawRect(const Rect.fromLTWH(-4, -10, 8, 20), paint);
           canvas.restore();
+        }
+      case 6: // A gently pulsing rhythm along the bottom edge.
+        for (var i = 0; i < 12; i++) {
+          final pulse = (math.sin(t * math.pi * 2 - i * 0.5) + 1) / 2;
+          canvas.drawCircle(
+            Offset(size.width * (i + 0.5) / 12, size.height * 0.9 - pulse * 12),
+            3 + pulse * 4,
+            paint,
+          );
         }
     }
   }

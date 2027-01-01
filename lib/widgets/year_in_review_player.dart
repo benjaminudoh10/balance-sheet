@@ -5,12 +5,20 @@ import 'package:balance_sheet/widgets/year_in_review_backdrop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
+/// Keeps each slide's decoration stable when sparse reviews omit other slides.
+class YearInReviewSlide {
+  const YearInReviewSlide({required this.child, required this.backdrop});
+
+  final Widget child;
+  final int backdrop;
+}
+
 /// Timed stories with tap navigation. Touches, scrolling, covered routes and
 /// backgrounding pause the same clock, preserving its remaining duration.
 class YearInReviewPlayer extends StatefulWidget {
   const YearInReviewPlayer(
       {super.key, required this.slides, required this.header});
-  final List<Widget> slides;
+  final List<YearInReviewSlide> slides;
   final Widget header;
 
   @override
@@ -140,7 +148,8 @@ class _YearInReviewPlayerState extends State<YearInReviewPlayer>
     return Stack(
       fit: StackFit.expand,
       children: [
-        YearInReviewBackdrop(variant: _page, active: _playing),
+        YearInReviewBackdrop(
+            variant: widget.slides[_page].backdrop, active: _playing),
         SafeArea(
           child: Column(
             children: [
@@ -222,7 +231,7 @@ class _YearInReviewPlayerState extends State<YearInReviewPlayer>
                           },
                           child: KeyedSubtree(
                             key: ValueKey('review_slide_$_page'),
-                            child: widget.slides[_page],
+                            child: widget.slides[_page].child,
                           ),
                         ),
                       ),

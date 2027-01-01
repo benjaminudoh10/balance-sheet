@@ -123,4 +123,49 @@ void main() {
       expect(summary.highestNetMonth, isNull);
     }
   });
+
+  test(
+      'activity counts matched entries and keeps earliest tied months and runs',
+      () {
+    final records = [
+      entry(100, DateTime(2026, 1), matched: 100),
+      entry(100, DateTime(2026, 2)),
+      entry(100, DateTime(2026, 2, 2)),
+      entry(100, DateTime(2026, 4)),
+      entry(100, DateTime(2026, 5)),
+      entry(100, DateTime(2026, 5, 2)),
+      entry(100, DateTime(2026, 7)),
+    ];
+    for (final entries in [records, records.reversed]) {
+      final summary = summarizeYear(2026, DateTime(2027), entries);
+      expect(summary.activeMonths, 5);
+      expect(summary.busiestMonth!.month, 2);
+      expect(summary.busiestMonth!.transactionCount, 2);
+      expect(summary.longestActiveRun!.startMonth, 1);
+      expect(summary.longestActiveRun!.endMonth, 2);
+      expect(summary.longestActiveRun!.length, 2);
+    }
+  });
+
+  test('activity handles empty, single-month and incomplete years', () {
+    final empty = summarizeYear(2026, DateTime(2027), []);
+    expect(empty.busiestMonth, isNull);
+    expect(empty.longestActiveRun, isNull);
+
+    final single = summarizeYear(2026, DateTime(2027), [
+      entry(100, DateTime(2026, 12), matched: 100),
+    ]);
+    expect(single.busiestMonth!.month, 12);
+    expect(single.longestActiveRun!.length, 1);
+    expect(single.hasFinancialActivity, isFalse);
+
+    final partial = summarizeYear(2026, DateTime(2026, 12, 18), [
+      entry(100, DateTime(2026, 11)),
+      entry(100, DateTime(2026, 12, 1)),
+      entry(100, DateTime(2026, 12, 20)),
+    ]);
+    expect(partial.busiestMonth!.month, 11);
+    expect(partial.longestActiveRun!.length, 2);
+    expect(partial.transactionCount, 2);
+  });
 }

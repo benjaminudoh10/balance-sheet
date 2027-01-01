@@ -11,6 +11,14 @@ class ReviewMonth {
   int get netMinor => incomeMinor - expenseMinor;
 }
 
+class ReviewActivityRun {
+  const ReviewActivityRun(this.startMonth, this.endMonth);
+
+  final int startMonth;
+  final int endMonth;
+  int get length => endMonth - startMonth + 1;
+}
+
 class YearInReviewSummary {
   YearInReviewSummary({
     required this.year,
@@ -42,4 +50,35 @@ class YearInReviewSummary {
   int get netMinor => incomeMinor - expenseMinor;
   int get activeMonths => months.where((m) => m.transactionCount > 0).length;
   bool get hasFinancialActivity => incomeMinor > 0 || expenseMinor > 0;
+
+  /// Counts recorded entries, including entries offset by matched repayments.
+  /// Months arrive in calendar order, so ties keep the earliest month/run.
+  ReviewMonth? get busiestMonth {
+    ReviewMonth? busiest;
+    for (final month in months) {
+      if (month.transactionCount > (busiest?.transactionCount ?? 0)) {
+        busiest = month;
+      }
+    }
+    return busiest;
+  }
+
+  ReviewActivityRun? get longestActiveRun {
+    ReviewActivityRun? current;
+    ReviewActivityRun? longest;
+    for (final month in months) {
+      if (month.transactionCount == 0) {
+        current = null;
+        continue;
+      }
+      current = ReviewActivityRun(
+        current != null && current.endMonth == month.month - 1
+            ? current.startMonth
+            : month.month,
+        month.month,
+      );
+      if (current.length > (longest?.length ?? 0)) longest = current;
+    }
+    return longest;
+  }
 }

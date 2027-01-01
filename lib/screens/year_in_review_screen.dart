@@ -311,27 +311,31 @@ class _ReviewStoryState extends State<_ReviewStory> {
     );
   }
 
-  Widget _slide(String title, String subtitle, List<Widget> content) {
+  YearInReviewSlide _slide(String title, String subtitle, List<Widget> content,
+      {required int backdrop}) {
     final type = _ReviewTypography(context);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-      child: DefaultTextStyle.merge(
-        style: type.body,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(title, style: type.heading),
-            ),
-            const SizedBox(height: 12),
-            Text(subtitle, style: type.subtitle),
-            const SizedBox(height: 28),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: content,
-            ),
-          ],
+    return YearInReviewSlide(
+      backdrop: backdrop,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+        child: DefaultTextStyle.merge(
+          style: type.body,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(title, style: type.heading),
+              ),
+              const SizedBox(height: 12),
+              Text(subtitle, style: type.subtitle),
+              const SizedBox(height: 28),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: content,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -345,96 +349,172 @@ class _ReviewStoryState extends State<_ReviewStory> {
     final cutoff = s.isPartial
         ? 'Your year so far · through ${DateFormat.yMMMd().format(s.asOf)}'
         : 'January 1 – December 31, ${s.year}';
-    final pages = <Widget>[
-      _slide('Your ${s.year}', cutoff, [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Icon(Icons.auto_awesome_outlined, size: 40, color: p.mint),
-        ),
-        const SizedBox(height: 24),
-        MergeSemantics(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${s.transactionCount}', style: type.statistic),
-              const SizedBox(height: 4),
-              Text('recorded transactions', style: type.label),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-            'Across ${s.activeMonths} ${s.activeMonths == 1 ? 'month' : 'months'} with activity.'),
-        const SizedBox(height: 24),
-        Text('A look back at the money you recorded in Balanced.',
-            style: type.subtitle),
-      ]),
-      _slide('The big picture', 'Income, expenses, and the difference.', [
-        _amount('Income', s.incomeMinor, p.mint),
-        _amount('Expenses', s.expenseMinor, p.coral),
-        const Divider(),
-        _amount('Income minus expenses', s.netMinor,
-            s.netMinor < 0 ? p.coral : p.mint,
-            prominent: true),
-        const SizedBox(height: 12),
-        Text(
-            'Matched repayments are excluded from these totals, just as in Insights.',
-            style: type.caption),
-      ]),
-      if (s.categories.isNotEmpty)
-        _slide('Where it went', 'Your top spending categories.', [
-          for (final category in s.categories.take(5)) ...[
-            _amount(_categoryLabel(category.key), category.value, p.coral),
-            if (widget.showAmounts) ...[
-              Text(
-                  '${(category.value / s.expenseMinor * 100).toStringAsFixed(1)}% of recorded expenses',
-                  style: type.caption),
-              const SizedBox(height: 6),
-              LinearProgressIndicator(
-                value: category.value / s.expenseMinor,
-                color: p.coral,
-                backgroundColor: p.surfaceElevated,
-                semanticsLabel: '${_categoryLabel(category.key)} share',
-              ),
-            ],
-            const SizedBox(height: 14),
-          ],
-        ]),
-      if (s.hasFinancialActivity)
-        _slide('Month by month', 'Income and expenses across your year.', [
-          _ReviewMonthChart(summary: s, showAmounts: widget.showAmounts),
-        ]),
-      if (s.largestIncome != null || s.largestExpense != null)
-        _slide('Standout moments', 'A few entries that shaped the year.', [
-          if (s.largestIncome != null)
-            _transaction('Largest income', s.largestIncome!, p.mint),
-          if (s.largestExpense != null)
-            _transaction('Largest expense', s.largestExpense!, p.coral),
-          if (s.highestNetMonth != null) ...[
-            const Divider(),
-            _amount(
-              '${DateFormat.MMMM().format(DateTime(s.year, s.highestNetMonth!.month))} · highest positive net',
-              s.highestNetMonth!.netMinor,
-              p.mint,
+    final busiest = s.busiestMonth;
+    final run = s.longestActiveRun;
+    String monthName(int month) =>
+        DateFormat.MMMM().format(DateTime(s.year, month));
+    final pages = <YearInReviewSlide>[
+      _slide(
+          'Your ${s.year}',
+          cutoff,
+          [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Icon(Icons.auto_awesome_outlined, size: 40, color: p.mint),
             ),
+            const SizedBox(height: 24),
+            MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${s.transactionCount}', style: type.statistic),
+                  const SizedBox(height: 4),
+                  Text('recorded transactions', style: type.label),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+                'Across ${s.activeMonths} ${s.activeMonths == 1 ? 'month' : 'months'} with activity.'),
+            const SizedBox(height: 24),
+            Text('A look back at the money you recorded in Balanced.',
+                style: type.subtitle),
           ],
-        ]),
-      _slide('That was your ${s.year}', 'Your records tell your story.', [
-        Text(
-            '${s.transactionCount} transactions · ${s.activeMonths} active months',
-            style: type.label),
-        const SizedBox(height: 12),
-        _amount('Income minus expenses', s.netMinor,
-            s.netMinor < 0 ? p.coral : p.mint,
-            prominent: true),
-        const SizedBox(height: 16),
-        Text(s.isPartial
-            ? 'There is more of the year to come. Your review updates as you record it.'
-            : 'You can revisit this review anytime from Insights.'),
-        const SizedBox(height: 12),
-        Text('Based on your current recorded transactions.',
-            style: type.caption),
-      ]),
+          backdrop: 0),
+      _slide(
+          'The big picture',
+          'Income, expenses, and the difference.',
+          [
+            _amount('Income', s.incomeMinor, p.mint),
+            _amount('Expenses', s.expenseMinor, p.coral),
+            const Divider(),
+            _amount('Income minus expenses', s.netMinor,
+                s.netMinor < 0 ? p.coral : p.mint,
+                prominent: true),
+            const SizedBox(height: 12),
+            Text(
+                'Matched repayments are excluded from these totals, just as in Insights.',
+                style: type.caption),
+          ],
+          backdrop: 1),
+      if (s.categories.isNotEmpty)
+        _slide(
+            'Where it went',
+            'Your top spending categories.',
+            [
+              for (final category in s.categories.take(5)) ...[
+                _amount(_categoryLabel(category.key), category.value, p.coral),
+                if (widget.showAmounts) ...[
+                  Text(
+                      '${(category.value / s.expenseMinor * 100).toStringAsFixed(1)}% of recorded expenses',
+                      style: type.caption),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(
+                    value: category.value / s.expenseMinor,
+                    color: p.coral,
+                    backgroundColor: p.surfaceElevated,
+                    semanticsLabel: '${_categoryLabel(category.key)} share',
+                  ),
+                ],
+                const SizedBox(height: 14),
+              ],
+            ],
+            backdrop: 2),
+      if (s.hasFinancialActivity)
+        _slide(
+            'Month by month',
+            'Income and expenses across your year.',
+            [
+              _ReviewMonthChart(summary: s, showAmounts: widget.showAmounts),
+            ],
+            backdrop: 3),
+      if (s.largestIncome != null || s.largestExpense != null)
+        _slide(
+            'Standout moments',
+            'A few entries that shaped the year.',
+            [
+              if (s.largestIncome != null)
+                _transaction('Largest income', s.largestIncome!, p.mint),
+              if (s.largestExpense != null)
+                _transaction('Largest expense', s.largestExpense!, p.coral),
+              if (s.highestNetMonth != null) ...[
+                const Divider(),
+                _amount(
+                  '${DateFormat.MMMM().format(DateTime(s.year, s.highestNetMonth!.month))} · highest positive net',
+                  s.highestNetMonth!.netMinor,
+                  p.mint,
+                ),
+              ],
+            ],
+            backdrop: 4),
+      _slide(
+          'Your rhythm',
+          'The months you captured in Balanced.',
+          [
+            MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${s.activeMonths}', style: type.statistic),
+                  Text(
+                      s.activeMonths == 1
+                          ? 'month with recorded activity'
+                          : 'months with recorded activity',
+                      style: type.label),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            _ReviewActivityCalendar(summary: s),
+            const SizedBox(height: 28),
+            if (busiest != null) ...[
+              Text('Busiest recorded month', style: type.label),
+              const SizedBox(height: 6),
+              Text(monthName(busiest.month),
+                  style: type.amount.copyWith(color: p.mint)),
+              Text(
+                  '${busiest.transactionCount} recorded ${busiest.transactionCount == 1 ? 'transaction' : 'transactions'}',
+                  style: type.caption),
+              const SizedBox(height: 24),
+            ],
+            if (run != null) ...[
+              Text('Longest run of active months', style: type.label),
+              const SizedBox(height: 6),
+              Text('${run.length} ${run.length == 1 ? 'month' : 'months'}',
+                  style: type.amount.copyWith(color: p.mint)),
+              Text(
+                  run.length == 1
+                      ? monthName(run.startMonth)
+                      : '${monthName(run.startMonth)} – ${monthName(run.endMonth)}',
+                  style: type.caption),
+              const SizedBox(height: 24),
+            ],
+            Text(
+                'Based on recorded entries, including matched repayments. '
+                'Empty months have no recorded entries.',
+                style: type.caption),
+          ],
+          backdrop: 6),
+      _slide(
+          'That was your ${s.year}',
+          'Your records tell your story.',
+          [
+            Text(
+                '${s.transactionCount} transactions · ${s.activeMonths} active months',
+                style: type.label),
+            const SizedBox(height: 12),
+            _amount('Income minus expenses', s.netMinor,
+                s.netMinor < 0 ? p.coral : p.mint,
+                prominent: true),
+            const SizedBox(height: 16),
+            Text(s.isPartial
+                ? 'There is more of the year to come. Your review updates as you record it.'
+                : 'You can revisit this review anytime from Insights.'),
+            const SizedBox(height: 12),
+            Text('Based on your current recorded transactions.',
+                style: type.caption),
+          ],
+          backdrop: 5),
     ];
     return YearInReviewPlayer(slides: pages, header: widget.header);
   }
@@ -518,59 +598,173 @@ class _ReviewMonthChart extends StatelessWidget {
           Text('Scale: 0 – ${formatMinorUnits(maxMonth, code)}',
               style: type.caption),
           const SizedBox(height: 16),
-          for (final month in summary.months)
-            Builder(builder: (context) {
+          _ReviewMonthGrid(
+            months: summary.months,
+            builder: (month) {
               final date = DateTime(summary.year, month.month);
               final label = '${DateFormat.MMMM().format(date)}: '
                   'income ${formatMinorUnits(month.incomeMinor, code)}, '
-                  'expenses ${formatMinorUnits(month.expenseMinor, code)}';
+                  'expenses ${formatMinorUnits(month.expenseMinor, code)}'
+                  '${month.transactionCount == 0 ? '. No recorded activity.' : ''}';
               return Semantics(
                 label: label,
                 child: ExcludeSemantics(
                   child: Tooltip(
                     message: label,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: MediaQuery.textScalerOf(context).scale(48),
-                            child: Text(DateFormat.MMM().format(date),
-                                style: type.caption.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textPrimary,
-                                )),
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          height: 96,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              _ReviewMonthBar(
+                                key: ValueKey('review_income_${month.month}'),
+                                amount: month.incomeMinor,
+                                maximum: maxMonth,
+                                color: p.mint,
+                              ),
+                              const SizedBox(width: 6),
+                              _ReviewMonthBar(
+                                key: ValueKey('review_expense_${month.month}'),
+                                amount: month.expenseMinor,
+                                maximum: maxMonth,
+                                color: p.coral,
+                              ),
+                            ],
                           ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                LinearProgressIndicator(
-                                  value: month.incomeMinor / maxMonth,
-                                  minHeight: 6,
-                                  color: p.mint,
-                                  backgroundColor: p.surfaceElevated,
-                                ),
-                                const SizedBox(height: 4),
-                                LinearProgressIndicator(
-                                  value: month.expenseMinor / maxMonth,
-                                  minHeight: 6,
-                                  color: p.coral,
-                                  backgroundColor: p.surfaceElevated,
-                                ),
-                              ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(DateFormat.MMM().format(date),
+                            style: type.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: month.transactionCount > 0
+                                  ? p.textPrimary
+                                  : p.textSecondary,
                             ),
-                          ),
-                        ],
-                      ),
+                            textAlign: TextAlign.center),
+                      ],
                     ),
                   ),
                 ),
               );
-            }),
-          const SizedBox(height: 12),
+            },
+          ),
+          const SizedBox(height: 20),
+          Text('Hollow dots mark zero amounts.', style: type.caption),
+          const SizedBox(height: 4),
           Text('Press and hold a month for amounts.', style: type.caption),
         ],
       );
     });
+  }
+}
+
+class _ReviewMonthBar extends StatelessWidget {
+  const _ReviewMonthBar(
+      {super.key,
+      required this.amount,
+      required this.maximum,
+      required this.color});
+
+  final int amount;
+  final int maximum;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 12,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          heightFactor: 1,
+          child: Container(
+            width: amount == 0 ? 6 : 12,
+            height: amount == 0 ? 6 : math.max(2, amount / maximum * 96),
+            decoration: BoxDecoration(
+              color: amount == 0 ? null : color,
+              border: amount == 0 ? Border.all(color: color, width: 1.5) : null,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Calendar-order columns with room for month labels at larger text sizes.
+class _ReviewMonthGrid extends StatelessWidget {
+  const _ReviewMonthGrid({required this.months, required this.builder});
+
+  final List<ReviewMonth> months;
+  final Widget Function(ReviewMonth month) builder;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 12.0;
+          final minWidth = MediaQuery.textScalerOf(context).scale(42);
+          final columns = [12, 6, 4, 3, 2, 1].firstWhere(
+            (count) =>
+                minWidth * count + gap * (count - 1) <= constraints.maxWidth,
+            orElse: () => 1,
+          );
+          final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(
+            spacing: gap,
+            runSpacing: 22,
+            children: [
+              for (final month in months)
+                SizedBox(width: width, child: builder(month)),
+            ],
+          );
+        },
+      );
+}
+
+class _ReviewActivityCalendar extends StatelessWidget {
+  const _ReviewActivityCalendar({required this.summary});
+
+  final YearInReviewSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final type = _ReviewTypography(context);
+    return _ReviewMonthGrid(
+      months: summary.months,
+      builder: (month) {
+        final date = DateTime(summary.year, month.month);
+        final active = month.transactionCount > 0;
+        return Semantics(
+          label: '${DateFormat.MMMM().format(date)}: '
+              '${month.transactionCount} recorded '
+              '${month.transactionCount == 1 ? 'transaction' : 'transactions'}',
+          child: ExcludeSemantics(
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 14,
+                  child: Center(
+                    child: Container(
+                      width: active ? 10 : 6,
+                      height: active ? 10 : 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: active ? p.mint : null,
+                        border:
+                            active ? null : Border.all(color: p.textSecondary),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(DateFormat.MMM().format(date),
+                    style: type.caption, textAlign: TextAlign.center),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 }

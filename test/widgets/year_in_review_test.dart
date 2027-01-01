@@ -174,11 +174,10 @@ void main() {
       .toList();
 
   double elapsed(WidgetTester tester) {
-    final backdrop = tester.widget<YearInReviewBackdrop>(find.descendant(
-      of: find.byType(YearInReviewScreen),
-      matching: find.byType(YearInReviewBackdrop),
-    ));
-    return progressValues(tester)[backdrop.variant];
+    final progress = progressValues(tester);
+    final page = List.generate(progress.length, (index) => index)
+        .firstWhere((index) => shownPage(index + 1).evaluate().isNotEmpty);
+    return progress[page];
   }
 
   testWidgets(
@@ -234,11 +233,11 @@ void main() {
   testWidgets('side-by-side segments fill forward and reflect navigation',
       (tester) async {
     await open(tester);
-    expect(find.text('1 / 6'), findsNothing);
+    expect(find.text('1 / 7'), findsNothing);
     expect(find.byTooltip('Pause review'), findsNothing);
     expect(find.byTooltip('Play review'), findsNothing);
     final initial = progressValues(tester);
-    expect(initial, hasLength(6));
+    expect(initial, hasLength(7));
     expect(initial.skip(1), everyElement(0));
     await tester.pump(const Duration(seconds: 2));
     expect(progressValues(tester).first, greaterThan(initial.first));
@@ -275,14 +274,14 @@ void main() {
     await tester.pump(AppConstants.yearInReviewSlideDuration);
     await tester.pump();
     expect(shownPage(3), findsOneWidget);
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 4; i++) {
       await tester.pump(AppConstants.yearInReviewSlideDuration);
       // Flutter completes its simulation on the frame after the duration.
       await tester.pump(const Duration(milliseconds: 17));
-      expect(shownPage((i + 4).clamp(1, 6)), findsOneWidget,
+      expect(shownPage(i + 4), findsOneWidget,
           reason: 'Countdown cycle $i; remaining ${elapsed(tester)}');
     }
-    expect(shownPage(6), findsOneWidget);
+    expect(shownPage(7), findsOneWidget);
     expect(find.text('Replay'), findsNothing);
     expect(find.text('Done'), findsNothing);
     await tester.pump(AppConstants.yearInReviewSlideDuration);
@@ -410,14 +409,16 @@ void main() {
     expect(shownPage(1), findsOneWidget);
     expect(find.byTooltip('Play review'), findsNothing);
     expect(find.byTooltip('Pause review'), findsNothing);
-    for (var page = 0; page < 6; page++) {
+    const variants = [0, 1, 2, 3, 4, 6, 5];
+    for (var page = 0; page < variants.length; page++) {
       final backdrop = find.descendant(
           of: find.byType(YearInReviewScreen),
           matching: find.byType(YearInReviewBackdrop));
-      expect(tester.widget<YearInReviewBackdrop>(backdrop).variant, page);
-      expect(reviewBackgroundColor(AppPalette.dark, page).a, 1);
+      expect(tester.widget<YearInReviewBackdrop>(backdrop).variant,
+          variants[page]);
+      expect(reviewBackgroundColor(AppPalette.dark, variants[page]).a, 1);
       expect(find.byType(BackdropFilter), findsNothing);
-      if (page < 5) await next(tester);
+      if (page < variants.length - 1) await next(tester);
     }
     await finish(tester);
   });
@@ -442,7 +443,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
     expect(shownPage(1), findsOneWidget);
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 6; i++) {
       await next(tester);
     }
     expect(find.text('That was your 2026'), findsOneWidget);
@@ -478,15 +479,15 @@ void main() {
     await next(tester);
     expect(find.textContaining('% of recorded expenses'), findsNothing);
     expect(find.byType(LinearProgressIndicator),
-        findsNWidgets(6)); // Slide progress only.
+        findsNWidgets(7)); // Slide progress only.
     await next(tester);
     expect(find.text('Monthly amounts are hidden.'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsNWidgets(6));
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(7));
     await tester.tap(find.byTooltip('Show amounts'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsNWidgets(30));
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(7));
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel(RegExp('January: income')), findsOneWidget);
     semantics.dispose();
@@ -507,17 +508,106 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('monthly columns share a scale and zero amounts use hollow dots',
+      (tester) async {
+    await open(tester, accessibleNavigation: true);
+    for (var i = 0; i < 3; i++) {
+      await next(tester);
+    }
+    Finder bar(String series, int month) =>
+        find.byKey(ValueKey('review_${series}_$month'));
+    final incomeHeight = tester.getSize(bar('income', 1)).height;
+    final expenseHeight = tester.getSize(bar('expense', 2)).height;
+    expect(expenseHeight / incomeHeight, closeTo(0.2, 0.001));
+    final zero = tester.widget<Container>(find.descendant(
+        of: bar('income', 3), matching: find.byType(Container)));
+    final decoration = zero.decoration! as BoxDecoration;
+    expect(decoration.color, isNull);
+    expect(decoration.border, isNotNull);
+    expect(tester.getSize(bar('income', 3)).height, lessThan(expenseHeight));
+    expect(
+        find.descendant(
+            of: shownPage(4), matching: find.byType(LinearProgressIndicator)),
+        findsNothing);
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel(RegExp('March: income.*No recorded activity')),
+        findsOneWidget);
+    semantics.dispose();
+    await finish(tester);
+  });
+
+  testWidgets('rhythm describes activity even when monetary amounts are hidden',
+      (tester) async {
+    await open(tester, hidden: true, accessibleNavigation: true);
+    for (var i = 0; i < 5; i++) {
+      await next(tester);
+    }
+    expect(find.text('Your rhythm'), findsOneWidget);
+    expect(find.text('months with recorded activity'), findsOneWidget);
+    expect(find.text('Busiest recorded month'), findsOneWidget);
+    expect(find.text('January'), findsOneWidget);
+    expect(find.text('1 recorded transaction'), findsOneWidget);
+    expect(find.text('2 months'), findsOneWidget);
+    expect(find.text('January – February'), findsOneWidget);
+    expect(find.text(formatMinorUnits(100000, 'NGN')), findsNothing);
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('January: 1 recorded transaction'),
+        findsOneWidget);
+    expect(find.bySemanticsLabel('March: 0 recorded transactions'),
+        findsOneWidget);
+    semantics.dispose();
+    await next(tester);
+    expect(find.text('That was your 2026'), findsOneWidget);
+    await finish(tester);
+  });
+
   testWidgets('Insights archive and sparse years omit spending pages',
       (tester) async {
     await open(tester, records: [populated.first], seasonal: false);
     expect(shownPage(1), findsOneWidget);
-    expect(progressValues(tester), hasLength(5));
+    expect(progressValues(tester), hasLength(6));
     await next(tester);
     await next(tester);
     expect(find.text('Month by month'), findsOneWidget);
+    expect(
+        tester
+            .widget<YearInReviewBackdrop>(find.descendant(
+              of: find.byType(YearInReviewScreen),
+              matching: find.byType(YearInReviewBackdrop),
+            ))
+            .variant,
+        3);
     await next(tester);
     expect(find.text('Standout moments'), findsOneWidget);
     expect(find.text('Largest expense'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('fully matched records still have a rhythm slide',
+      (tester) async {
+    await open(tester,
+        records: [
+          Transaction(
+            id: 1,
+            description: 'Repaid entry',
+            type: TransactionType.income,
+            amount: 100000,
+            matchedAmountMinor: 100000,
+            date: DateTime(2026, 12),
+            category: 'salary',
+            contactId: 0,
+          ),
+        ],
+        accessibleNavigation: true);
+    expect(progressValues(tester), hasLength(4));
+    await next(tester);
+    await next(tester);
+    expect(find.text('Your rhythm'), findsOneWidget);
+    expect(find.text('month with recorded activity'), findsOneWidget);
+    expect(find.text('1 month'), findsOneWidget);
+    expect(find.text('December'), findsNWidgets(2));
+    expect(find.text('Month by month'), findsNothing);
+    expect(tester.takeException(), isNull);
     await finish(tester);
   });
 
@@ -579,11 +669,11 @@ void main() {
         (tester) async {
       await open(tester, size: size, textScale: 2);
       expect(tester.takeException(), isNull);
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 6; i++) {
         await next(tester);
       }
       final handle = tester.ensureSemantics();
-      expect(find.bySemanticsLabel('Page 6 of 6'), findsOneWidget);
+      expect(find.bySemanticsLabel('Page 7 of 7'), findsOneWidget);
       handle.dispose();
       await finish(tester);
     });
