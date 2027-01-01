@@ -128,6 +128,28 @@ and install the release APK fresh.
 
 ## RELEASE NOTES
 
+### v1.3.0
+
+Year in Review
+
+- Added **Year in Review**, a personal recap of recorded income, expenses, spending categories, monthly activity, and standout transactions. Open it from the festive floating button on Home between **December 18 and January 14**, or revisit available years anytime from **Insights**. ([#9](https://github.com/benjaminudoh10/balance-sheet/issues/9))
+- Explore fullscreen slides with seasonal background animations, clearer typography, and translucent cards that group related highlights. The opening card centers the recorded transaction count and active-month summary.
+- Tap the right or left side to move between slides, or swipe horizontally. Each slide advances after eight seconds, with rounded countdown segments showing progress through the review. Hold or scroll to pause; the review closes after the final slide.
+- Compare monthly income and expenses using rounded vertical columns on a shared scale. Hollow dots represent zero amounts, and holding a month reveals its exact values. Gentle background waves stay near the bottom of the chart view.
+- Discover **Your rhythm**: an activity calendar, the busiest recorded month, and the longest consecutive run of months with recorded entries. Activity counts include matched repayments and describe recorded data only.
+
+Privacy & Accessibility
+
+- Start with the Home summary amount-visibility preference and show or hide amounts within the review. Hidden amounts also conceal category percentages, monetary charts, and their screen-reader values.
+- Respect reduced-motion settings and disable autoplay for screen-reader navigation, with accessible actions for moving between slides. Content supports larger text and scrolling on smaller screens.
+- Keep controls clear of device cutouts and protect the Insights year picker in iOS landscape. Restore the normal system UI when leaving the fullscreen review.
+
+Data & Playback
+
+- Calculate reviews from current, non-trashed transactions within the selected calendar year. December previews stop at the current date and time; financial totals use recorded local-currency amounts and exclude matched repayments consistently with Insights.
+- Refresh available years and review data after transaction changes and backup imports while preserving the current slide and countdown during background refreshes.
+- Pause playback while the app is backgrounded or the review is covered by another screen. Resume the countdown and decorative animation together when scrolling finishes.
+
 ### v1.2.1
 
 Transactions
