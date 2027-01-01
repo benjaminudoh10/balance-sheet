@@ -12,6 +12,7 @@ import 'package:balance_sheet/widgets/midnight_bottom_nav.dart';
 import 'package:balance_sheet/widgets/midnight_navigation_rail.dart';
 import 'package:balance_sheet/utils/app_haptics.dart';
 import 'package:balance_sheet/widgets/plan_hub_fab.dart';
+import 'package:balance_sheet/widgets/year_in_review_entry.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -115,6 +116,14 @@ class _HomeState extends State<Home> {
                                                     () => _planHubOpen = v),
                                           ),
                                         ),
+                                      if (_appController.index.value == 0 &&
+                                          !_planHubOpen)
+                                        Positioned(
+                                          left: trailing,
+                                          bottom: 16 + bottomInset,
+                                          child:
+                                              const YearInReviewFloatingButton(),
+                                        ),
                                     ],
                                   );
                                 },
@@ -127,6 +136,12 @@ class _HomeState extends State<Home> {
                         fit: StackFit.expand,
                         children: <Widget>[
                           _bodyForIndex(_appController.index.value),
+                          if (_appController.index.value == 0 && !_planHubOpen)
+                            const Positioned(
+                              left: 16,
+                              bottom: 16,
+                              child: YearInReviewFloatingButton(),
+                            ),
                           if (_planHubOpen)
                             Positioned.fill(
                               child: GestureDetector(

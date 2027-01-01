@@ -1,3 +1,4 @@
+import 'package:balance_sheet/constants/app.dart';
 import 'package:balance_sheet/controllers/currency_controller.dart';
 import 'package:balance_sheet/controllers/summary_amounts_privacy_controller.dart';
 import 'package:balance_sheet/controllers/year_in_review_controller.dart';
@@ -8,7 +9,9 @@ import 'package:balance_sheet/theme/app_palette.dart';
 import 'package:balance_sheet/theme/app_theme.dart';
 import 'package:balance_sheet/utils.dart';
 import 'package:balance_sheet/widgets/year_in_review_entry.dart';
+import 'package:balance_sheet/widgets/year_in_review_backdrop.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -26,7 +29,17 @@ class _Privacy extends SummaryAmountsPrivacyController {
 }
 
 void main() {
-  setUpAll(() => initializeDateFormatting('en_NG'));
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final platformCalls = <MethodCall>[];
+  setUpAll(() async {
+    await initializeDateFormatting('en_NG');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      platformCalls.add(call);
+      return null;
+    });
+  });
+  setUp(platformCalls.clear);
   tearDown(() async {
     await Get.delete<YearInReviewController>(force: true);
     Get.reset();
@@ -59,11 +72,24 @@ void main() {
       bool seasonal = true,
       Size size = const Size(390, 844),
       double textScale = 1,
-      bool fail = false}) async {
+      bool fail = false,
+      bool reducedMotion = true,
+      bool accessibleNavigation = false,
+      bool enterReview = true,
+      EdgeInsets safeInsets = EdgeInsets.zero}) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = FakeViewPadding(
+        top: safeInsets.top,
+        bottom: safeInsets.bottom,
+        left: safeInsets.left,
+        right: safeInsets.right);
+    tester.view.viewPadding = tester.view.padding;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
     Get.put<CurrencyController>(_Currency());
     final privacy = Get.put<SummaryAmountsPrivacyController>(_Privacy());
     privacy.showHomeSummaryAmounts.value = !hidden;
@@ -85,28 +111,48 @@ void main() {
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: TextScaler.linear(textScale),
-          disableAnimations: true,
+          disableAnimations: reducedMotion,
+          accessibleNavigation: accessibleNavigation,
         ),
         child: child!,
       ),
       home: Scaffold(
-          body: SafeArea(child: YearInReviewEntry(seasonal: seasonal))),
+        body: seasonal
+            ? const SizedBox.expand()
+            : const SafeArea(child: YearInReviewEntry()),
+        floatingActionButton:
+            seasonal ? const YearInReviewFloatingButton() : null,
+      ),
     ));
-    await tester.pumpAndSettle();
-    await tester
-        .tap(find.text(seasonal ? 'Your 2026 in review' : 'Year in Review'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    await tester.tap(seasonal
+        ? find.byTooltip('Your 2026 in review')
+        : find.text('Year in Review'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     if (!seasonal) {
       expect(find.byType(YearInReviewArchiveScreen), findsOneWidget);
-      await tester.tap(find.text('Your 2026 in review'));
-      await tester.pumpAndSettle();
+      if (enterReview) {
+        await tester.tap(find.text('Your 2026 in review'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump();
+      }
     }
     return controller;
   }
 
   Future<void> next(WidgetTester tester) async {
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
+    final area =
+        tester.getRect(find.byKey(const ValueKey('review_slide_tap_area')));
+    await tester.tapAt(
+        Offset(area.left + area.width * 0.8, area.top + area.height * 0.7));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     expect(tester.takeException(), isNull);
   }
 
@@ -116,31 +162,301 @@ void main() {
     Get.reset();
   }
 
-  testWidgets('banner opens six pages, supports swipe, replay and Done',
+  Finder shownPage(int page) =>
+      find.byKey(ValueKey('review_slide_${page - 1}'));
+
+  List<double> progressValues(WidgetTester tester) => tester
+      .widgetList<LinearProgressIndicator>(find.descendant(
+        of: find.byKey(const ValueKey('review_progress')),
+        matching: find.byType(LinearProgressIndicator),
+      ))
+      .map((bar) => bar.value!)
+      .toList();
+
+  double elapsed(WidgetTester tester) {
+    final backdrop = tester.widget<YearInReviewBackdrop>(find.descendant(
+      of: find.byType(YearInReviewScreen),
+      matching: find.byType(YearInReviewBackdrop),
+    ));
+    return progressValues(tester)[backdrop.variant];
+  }
+
+  testWidgets(
+      'fullscreen backdrop covers wide screens while controls avoid cutouts',
+      (tester) async {
+    const size = Size(1024, 768);
+    const insets = EdgeInsets.fromLTRB(28, 44, 24, 34);
+    await open(tester, size: size, safeInsets: insets);
+    final backdrop = find.descendant(
+        of: find.byType(YearInReviewScreen),
+        matching: find.byType(YearInReviewBackdrop));
+    expect(tester.getRect(backdrop), Offset.zero & size);
+    final close = tester.getRect(find.byTooltip('Close review'));
+    final privacy = tester.getRect(find.byTooltip('Hide amounts'));
+    final progress =
+        tester.getRect(find.byKey(const ValueKey('review_progress')));
+    expect(close.top, greaterThanOrEqualTo(insets.top));
+    expect(close.left, greaterThanOrEqualTo(insets.left));
+    expect(privacy.right, lessThanOrEqualTo(size.width - insets.right));
+    expect(progress.width, greaterThan(700));
+    expect(progress.left, greaterThanOrEqualTo(insets.left));
+    expect(progress.right, lessThanOrEqualTo(size.width - insets.right));
+    expect(tester.takeException(), isNull);
+    await finish(tester);
+  });
+
+  testWidgets('fullscreen system UI restores when covered and after closing',
+      (tester) async {
+    List<Object?> modes() => platformCalls
+        .where((call) => call.method == 'SystemChrome.setEnabledSystemUIMode')
+        .map((call) => call.arguments)
+        .toList();
+    await open(tester);
+    expect(modes().last, SystemUiMode.immersiveSticky.toString());
+    Get.to(() => const Scaffold(body: Text('Covering screen')),
+        transition: Transition.noTransition);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(modes().last, SystemUiMode.edgeToEdge.toString());
+    Get.back();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(modes().last, SystemUiMode.immersiveSticky.toString());
+    await tester.tap(find.byTooltip('Close review'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(modes().last, SystemUiMode.edgeToEdge.toString());
+    expect(find.byType(YearInReviewScreen), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('side-by-side segments fill forward and reflect navigation',
+      (tester) async {
+    await open(tester);
+    expect(find.text('1 / 6'), findsNothing);
+    expect(find.byTooltip('Pause review'), findsNothing);
+    expect(find.byTooltip('Play review'), findsNothing);
+    final initial = progressValues(tester);
+    expect(initial, hasLength(6));
+    expect(initial.skip(1), everyElement(0));
+    await tester.pump(const Duration(seconds: 2));
+    expect(progressValues(tester).first, greaterThan(initial.first));
+    await next(tester);
+    final second = progressValues(tester);
+    expect(second.first, 1);
+    expect(second[1], lessThan(0.1));
+    expect(second.skip(2), everyElement(0));
+    final firstRect =
+        tester.getRect(find.byKey(const ValueKey('review_countdown_0')));
+    final nextRect =
+        tester.getRect(find.byKey(const ValueKey('review_countdown_1')));
+    expect(nextRect.left, greaterThan(firstRect.right));
+    expect(nextRect.top, firstRect.top);
+    expect(nextRect.width, closeTo(firstRect.width, 0.01));
+    final area =
+        tester.getRect(find.byKey(const ValueKey('review_slide_tap_area')));
+    await tester.tapAt(Offset(area.left + area.width * 0.2, area.center.dy));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(progressValues(tester).first, lessThan(0.1));
+    expect(progressValues(tester).skip(1), everyElement(0));
+    await finish(tester);
+  });
+
+  testWidgets('countdown advances, resets on tap, and closes after the recap',
+      (tester) async {
+    await open(tester);
+    await tester.pump(const Duration(seconds: 3));
+    expect(elapsed(tester), greaterThan(0.3));
+    await next(tester);
+    expect(shownPage(2), findsOneWidget);
+    expect(elapsed(tester), lessThan(0.1));
+    await tester.pump(AppConstants.yearInReviewSlideDuration);
+    await tester.pump();
+    expect(shownPage(3), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(AppConstants.yearInReviewSlideDuration);
+      // Flutter completes its simulation on the frame after the duration.
+      await tester.pump(const Duration(milliseconds: 17));
+      expect(shownPage((i + 4).clamp(1, 6)), findsOneWidget,
+          reason: 'Countdown cycle $i; remaining ${elapsed(tester)}');
+    }
+    expect(shownPage(6), findsOneWidget);
+    expect(find.text('Replay'), findsNothing);
+    expect(find.text('Done'), findsNothing);
+    await tester.pump(AppConstants.yearInReviewSlideDuration);
+    await tester.pump(const Duration(milliseconds: 17));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(find.byType(YearInReviewScreen), findsNothing);
+    expect(find.byTooltip('Your 2026 in review'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 20));
+    expect(find.byTooltip('Your 2026 in review'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('holding pauses progress until the screen is released',
+      (tester) async {
+    await open(tester);
+    await tester.pump(const Duration(seconds: 2));
+    final beforeHold = elapsed(tester);
+    final area =
+        tester.getRect(find.byKey(const ValueKey('review_slide_tap_area')));
+    final touch =
+        await tester.startGesture(Offset(area.center.dx, area.bottom - 30));
+    await tester.pump(const Duration(seconds: 12));
+    expect(shownPage(1), findsOneWidget);
+    expect(elapsed(tester), closeTo(beforeHold, 0.02));
+    await touch.up();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump();
+    expect(shownPage(2), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('background animation resumes after a scroll comes to rest',
+      (tester) async {
+    await open(tester, size: const Size(320, 480), reducedMotion: false);
+    for (var i = 0; i < 3; i++) {
+      await next(tester);
+    }
+    final backdrop = find.descendant(
+        of: find.byType(YearInReviewScreen),
+        matching: find.byType(YearInReviewBackdrop));
+    final painter = tester
+        .widget<CustomPaint>(
+            find.descendant(of: backdrop, matching: find.byType(CustomPaint)))
+        .painter!;
+    var animationTicks = 0;
+    void recordTick() => animationTicks++;
+    painter.addListener(recordTick);
+    addTearDown(() => painter.removeListener(recordTick));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(animationTicks, greaterThan(0));
+
+    final scrollable = tester.state<ScrollableState>(
+        find.descendant(of: shownPage(4), matching: find.byType(Scrollable)));
+    expect(scrollable.position.maxScrollExtent, greaterThan(0));
+    final content = find.descendant(
+        of: shownPage(4), matching: find.byType(SingleChildScrollView));
+    await tester.fling(content, const Offset(0, -120), 800);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(scrollable.position.isScrollingNotifier.value, isTrue);
+    expect(tester.widget<YearInReviewBackdrop>(backdrop).active, isFalse);
+    for (var frame = 0;
+        frame < 120 && scrollable.position.isScrollingNotifier.value;
+        frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(scrollable.position.isScrollingNotifier.value, isFalse);
+    await tester.pump();
+    expect(shownPage(4), findsOneWidget);
+    expect(tester.widget<YearInReviewBackdrop>(backdrop).active, isTrue);
+    final ticksAfterScroll = animationTicks;
+    final progressAfterScroll = elapsed(tester);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(animationTicks, greaterThan(ticksAfterScroll));
+    expect(elapsed(tester), greaterThan(progressAfterScroll));
+    expect(tester.takeException(), isNull);
+    await finish(tester);
+  });
+
+  testWidgets('background and refreshed data preserve slide and countdown',
+      (tester) async {
+    await open(tester);
+    await next(tester);
+    await tester.pump(const Duration(seconds: 2));
+    final before = elapsed(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 20));
+    expect(shownPage(2), findsOneWidget);
+    expect(elapsed(tester), closeTo(before, 0.02));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(shownPage(2), findsOneWidget);
+    expect(elapsed(tester), closeTo(before, 0.04));
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump();
+    expect(shownPage(3), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('covering the review with another route pauses playback',
+      (tester) async {
+    await open(tester);
+    await next(tester);
+    await tester.pump(const Duration(seconds: 2));
+    Get.to(() => const Scaffold(body: Text('Covering screen')),
+        transition: Transition.noTransition);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(seconds: 20));
+    Get.back();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(shownPage(2), findsOneWidget);
+    expect(elapsed(tester), lessThan(0.5));
+    await finish(tester);
+  });
+
+  testWidgets(
+      'screen-reader playback starts paused and each slide has an opaque backdrop',
+      (tester) async {
+    await open(tester, accessibleNavigation: true);
+    await tester.pump(const Duration(seconds: 12));
+    expect(shownPage(1), findsOneWidget);
+    expect(find.byTooltip('Play review'), findsNothing);
+    expect(find.byTooltip('Pause review'), findsNothing);
+    for (var page = 0; page < 6; page++) {
+      final backdrop = find.descendant(
+          of: find.byType(YearInReviewScreen),
+          matching: find.byType(YearInReviewBackdrop));
+      expect(tester.widget<YearInReviewBackdrop>(backdrop).variant, page);
+      expect(reviewBackgroundColor(AppPalette.dark, page).a, 1);
+      expect(find.byType(BackdropFilter), findsNothing);
+      if (page < 5) await next(tester);
+    }
+    await finish(tester);
+  });
+
+  testWidgets('tapping past the last slide closes and reopening starts fresh',
       (tester) async {
     await open(tester);
     expect(find.text('Your 2026'), findsOneWidget);
-    expect(find.text('1 / 6'), findsOneWidget);
-    await tester.drag(find.byType(PageView), const Offset(-350, 0));
-    await tester.pumpAndSettle();
+    expect(shownPage(1), findsOneWidget);
+    expect(find.text('Next'), findsNothing);
+    expect(find.text('Back'), findsNothing);
+    await next(tester);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     expect(find.text('The big picture'), findsOneWidget);
-    await tester.tap(find.text('Back'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 / 6'), findsOneWidget);
+    final area =
+        tester.getRect(find.byKey(const ValueKey('review_slide_tap_area')));
+    await tester.tapAt(
+        Offset(area.left + area.width * 0.2, area.top + area.height * 0.7));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(shownPage(1), findsOneWidget);
     for (var i = 0; i < 5; i++) {
       await next(tester);
     }
     expect(find.text('That was your 2026'), findsOneWidget);
-    await tester.tap(find.text('Replay'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 / 6'), findsOneWidget);
-    for (var i = 0; i < 5; i++) {
-      await next(tester);
-    }
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
+    expect(find.text('Replay'), findsNothing);
+    expect(find.text('Done'), findsNothing);
+    await next(tester);
     expect(find.byType(YearInReviewScreen), findsNothing);
-    expect(find.text('Your 2026 in review'), findsOneWidget);
+    expect(find.byTooltip('Your 2026 in review'), findsOneWidget);
+    await tester.tap(find.byTooltip('Your 2026 in review'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(shownPage(1), findsOneWidget);
+    expect(elapsed(tester), lessThan(0.1));
     await finish(tester);
   });
 
@@ -151,25 +467,33 @@ void main() {
     expect(find.text(formatMinorUnits(100000, 'NGN')), findsNothing);
     expect(find.text('*****'), findsWidgets);
     await tester.tap(find.byTooltip('Show amounts'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     expect(find.text(formatMinorUnits(100000, 'NGN')), findsOneWidget);
     await tester.tap(find.byTooltip('Hide amounts'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     await next(tester);
     expect(find.textContaining('% of recorded expenses'), findsNothing);
     expect(find.byType(LinearProgressIndicator),
-        findsOneWidget); // Page progress only.
+        findsNWidgets(6)); // Slide progress only.
     await next(tester);
     expect(find.text('Monthly amounts are hidden.'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(6));
     await tester.tap(find.byTooltip('Show amounts'));
-    await tester.pumpAndSettle();
-    expect(find.byType(LinearProgressIndicator), findsNWidgets(25));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(30));
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel(RegExp('January: income')), findsOneWidget);
     semantics.dispose();
     await tester.longPress(find.text('Jan'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     expect(find.textContaining('January: income'), findsOneWidget);
     expect(
         Get.find<SummaryAmountsPrivacyController>()
@@ -177,14 +501,17 @@ void main() {
             .value,
         isFalse);
     await tester.tap(find.byTooltip('Close review'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     await finish(tester);
   });
 
   testWidgets('Insights archive and sparse years omit spending pages',
       (tester) async {
     await open(tester, records: [populated.first], seasonal: false);
-    expect(find.text('1 / 5'), findsOneWidget);
+    expect(shownPage(1), findsOneWidget);
+    expect(progressValues(tester), hasLength(5));
     await next(tester);
     await next(tester);
     expect(find.text('Month by month'), findsOneWidget);
@@ -193,6 +520,42 @@ void main() {
     expect(find.text('Largest expense'), findsNothing);
     await finish(tester);
   });
+
+  for (final insets in [
+    const EdgeInsets.fromLTRB(59, 0, 0, 21),
+    const EdgeInsets.fromLTRB(0, 0, 59, 21),
+  ]) {
+    testWidgets('year picker avoids landscape cutout $insets', (tester) async {
+      const size = Size(844, 390);
+      await open(tester,
+          seasonal: false, enterReview: false, size: size, safeInsets: insets);
+      void expectSafePicker() {
+        final prompt =
+            tester.getRect(find.textContaining('Choose a year to revisit.'));
+        final card = tester.getRect(find.byType(Card));
+        final viewport = tester.getRect(find.byType(ListView));
+        expect(prompt.left, greaterThanOrEqualTo(insets.left + 20));
+        expect(prompt.right, lessThanOrEqualTo(size.width - insets.right - 20));
+        expect(card.left, greaterThanOrEqualTo(insets.left + 20));
+        expect(card.right, lessThanOrEqualTo(size.width - insets.right - 20));
+        expect(viewport.bottom, lessThanOrEqualTo(size.height - insets.bottom));
+        expect(tester.takeException(), isNull);
+      }
+
+      expectSafePicker();
+      await tester.tap(find.text('Your 2026 in review'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Close review'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(find.byType(YearInReviewArchiveScreen), findsOneWidget);
+      expectSafePicker();
+      await finish(tester);
+    });
+  }
 
   testWidgets('empty records and failed loads have usable states',
       (tester) async {
@@ -203,7 +566,9 @@ void main() {
     await open(tester, fail: true);
     expect(find.text('Try again'), findsOneWidget);
     await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
     expect(find.textContaining('Could not load your year in review'),
         findsOneWidget);
     await finish(tester);

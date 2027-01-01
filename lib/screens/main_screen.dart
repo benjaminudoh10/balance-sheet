@@ -17,7 +17,6 @@ import 'package:balance_sheet/widgets/midnight_grid_painter.dart';
 import 'package:balance_sheet/widgets/adaptive_card_sliver_list.dart';
 import 'package:balance_sheet/widgets/plan_hub_fab.dart';
 import 'package:balance_sheet/widgets/widgets.dart';
-import 'package:balance_sheet/widgets/year_in_review_entry.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -196,7 +195,6 @@ class MainView extends StatelessWidget {
                                   ),
                                   if (isLandscape) const SizedBox(height: 18),
                                   _IncomeExpenseRow(),
-                                  const YearInReviewEntry(seasonal: true),
                                   if (list.isNotEmpty) ...<Widget>[
                                     const SizedBox(height: 28),
                                     Align(

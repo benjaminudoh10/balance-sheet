@@ -50,7 +50,8 @@ class YearInReviewController extends GetxController
   Future<void> refreshData() async {
     await Future.wait([
       refreshYears(),
-      if (_selectedYear != null) loadReview(_selectedYear!),
+      if (_selectedYear != null)
+        loadReview(_selectedYear!, retainSummary: true),
     ]);
   }
 
@@ -82,12 +83,12 @@ class YearInReviewController extends GetxController
     }
   }
 
-  Future<void> loadReview(int year) async {
+  Future<void> loadReview(int year, {bool retainSummary = false}) async {
     _selectedYear = year;
     final generation = ++_loadGeneration;
     loading.value = true;
     error.value = null;
-    summary.value = null;
+    if (!retainSummary || summary.value?.year != year) summary.value = null;
     final now = _clock();
     try {
       final transactions = await _readTransactions(year, now);

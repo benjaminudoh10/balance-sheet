@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:balance_sheet/constants/category.dart';
@@ -10,8 +11,10 @@ import 'package:balance_sheet/theme/app_palette.dart';
 import 'package:balance_sheet/utils.dart';
 import 'package:balance_sheet/utils/app_haptics.dart';
 import 'package:balance_sheet/widgets/dual_currency_total.dart';
-import 'package:balance_sheet/widgets/midnight_grid_painter.dart';
+import 'package:balance_sheet/widgets/year_in_review_player.dart';
+import 'package:balance_sheet/widgets/year_in_review_backdrop.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
@@ -36,46 +39,49 @@ class _YearInReviewArchiveScreenState extends State<YearInReviewArchiveScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Year in Review')),
-      body: Obx(() {
-        if (_controller.loadingYears.value) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (_controller.yearsError.value != null) {
-          return _ReviewMessage(
-            message: _controller.yearsError.value!,
-            retry: _controller.refreshYears,
-          );
-        }
-        if (_controller.years.isEmpty) {
-          return const _ReviewMessage(
-            message: 'Your story is still taking shape.\n'
-                'Reviews appear from December 18 for years with recorded transactions.',
-          );
-        }
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 16),
-              child: Text(
-                  'Choose a year to revisit. Reviews reflect your current records.'),
-            ),
-            for (final year in _controller.years)
-              Card(
-                child: ListTile(
-                  leading: Icon(Icons.auto_awesome_outlined,
-                      color: AppPalette.of(context).mint),
-                  title: Text('Your $year in review'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () {
-                    AppHaptics.light();
-                    Get.to(() => YearInReviewScreen(year: year));
-                  },
-                ),
+      body: SafeArea(
+        top: false,
+        child: Obx(() {
+          if (_controller.loadingYears.value) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (_controller.yearsError.value != null) {
+            return _ReviewMessage(
+              message: _controller.yearsError.value!,
+              retry: _controller.refreshYears,
+            );
+          }
+          if (_controller.years.isEmpty) {
+            return const _ReviewMessage(
+              message: 'Your story is still taking shape.\n'
+                  'Reviews appear from December 18 for years with recorded transactions.',
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 16),
+                child: Text(
+                    'Choose a year to revisit. Reviews reflect your current records.'),
               ),
-          ],
-        );
-      }),
+              for (final year in _controller.years)
+                Card(
+                  child: ListTile(
+                    leading: Icon(Icons.auto_awesome_outlined,
+                        color: AppPalette.of(context).mint),
+                    title: Text('Your $year in review'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () {
+                      AppHaptics.light();
+                      Get.to(() => YearInReviewScreen(year: year));
+                    },
+                  ),
+                ),
+            ],
+          );
+        }),
+      ),
     );
   }
 }
@@ -89,106 +95,126 @@ class YearInReviewScreen extends StatefulWidget {
   State<YearInReviewScreen> createState() => _YearInReviewScreenState();
 }
 
-class _YearInReviewScreenState extends State<YearInReviewScreen> {
+class _YearInReviewScreenState extends State<YearInReviewScreen>
+    with WidgetsBindingObserver {
   final _controller = Get.find<YearInReviewController>();
   late bool _showAmounts;
+  bool _fullscreen = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _showAmounts = Get.find<SummaryAmountsPrivacyController>()
         .showHomeSummaryAmounts
         .value;
     _controller.loadReview(widget.year);
   }
 
+  void _setFullscreen(bool fullscreen) {
+    if (_fullscreen == fullscreen) return;
+    _fullscreen = fullscreen;
+    unawaited(SystemChrome.setEnabledSystemUIMode(
+        fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _setFullscreen(
+        TickerMode.of(context) && ModalRoute.of(context)?.isCurrent == true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      // Reapply immersive mode if the OS revealed its controls while away.
+      _fullscreen = false;
+      _setFullscreen(true);
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _setFullscreen(false);
     _controller.closeReview();
     super.dispose();
   }
 
+  Widget _header(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Close review',
+              onPressed: () {
+                AppHaptics.light();
+                Navigator.of(context).pop();
+              },
+              icon: const Icon(Icons.close_rounded),
+            ),
+            Expanded(
+              child: Text('${widget.year} in Review',
+                  style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                        color: AppPalette.of(context).textSecondary,
+                        letterSpacing: 0.2,
+                      )),
+            ),
+            IconButton(
+              tooltip: _showAmounts ? 'Hide amounts' : 'Show amounts',
+              onPressed: () {
+                AppHaptics.selection();
+                setState(() => _showAmounts = !_showAmounts);
+              },
+              icon: Icon(_showAmounts
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final p = AppPalette.of(context);
     return Scaffold(
-      backgroundColor: p.background,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          CustomPaint(
-            painter: MidnightGridPainter(
-                heightFraction: 1, gridLineColor: p.gridLine),
-          ),
-          SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 700),
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Close review',
-                            onPressed: () {
-                              AppHaptics.light();
-                              Navigator.of(context).pop();
-                            },
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                          Expanded(
-                            child: Text('${widget.year} in Review',
-                                style: Theme.of(context).textTheme.titleLarge),
-                          ),
-                          IconButton(
-                            tooltip:
-                                _showAmounts ? 'Hide amounts' : 'Show amounts',
-                            onPressed: () {
-                              AppHaptics.selection();
-                              setState(() => _showAmounts = !_showAmounts);
-                            },
-                            icon: Icon(_showAmounts
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Obx(() {
-                        if (_controller.loading.value) {
-                          return const Center(
-                              child: CircularProgressIndicator());
-                        }
-                        if (_controller.error.value != null) {
-                          return _ReviewMessage(
-                            message: _controller.error.value!,
-                            retry: () => _controller.loadReview(widget.year),
-                          );
-                        }
-                        final summary = _controller.summary.value;
-                        if (summary == null || summary.transactionCount == 0) {
-                          return _ReviewMessage(
-                            message:
-                                'No recorded transactions for ${widget.year} yet.',
-                          );
-                        }
-                        return _ReviewStory(
-                          key: ObjectKey(summary),
-                          summary: summary,
-                          showAmounts: _showAmounts,
-                        );
-                      }),
-                    ),
-                  ],
-                ),
-              ),
+      backgroundColor: AppPalette.of(context).background,
+      body: Obx(() {
+        final summary = _controller.summary.value;
+        if (summary != null && summary.transactionCount > 0) {
+          return _ReviewStory(
+            key: ValueKey(summary.year),
+            summary: summary,
+            showAmounts: _showAmounts,
+            header: _header(context),
+          );
+        }
+        final Widget message;
+        if (_controller.loading.value) {
+          message = const Center(child: CircularProgressIndicator());
+        } else if (_controller.error.value != null) {
+          message = _ReviewMessage(
+            message: _controller.error.value!,
+            retry: () => _controller.loadReview(widget.year),
+          );
+        } else {
+          message = _ReviewMessage(
+              message: 'No recorded transactions for ${widget.year} yet.');
+        }
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            const YearInReviewBackdrop(variant: 0, active: false),
+            SafeArea(
+              child: Column(children: [
+                _header(context),
+                Expanded(child: message),
+              ]),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      }),
     );
   }
 }
@@ -221,98 +247,92 @@ class _ReviewMessage extends StatelessWidget {
 
 class _ReviewStory extends StatefulWidget {
   const _ReviewStory(
-      {super.key, required this.summary, required this.showAmounts});
+      {super.key,
+      required this.summary,
+      required this.showAmounts,
+      required this.header});
   final YearInReviewSummary summary;
   final bool showAmounts;
+  final Widget header;
 
   @override
   State<_ReviewStory> createState() => _ReviewStoryState();
 }
 
 class _ReviewStoryState extends State<_ReviewStory> {
-  final _pager = PageController();
-  int _page = 0;
-
-  @override
-  void dispose() {
-    _pager.dispose();
-    super.dispose();
-  }
-
-  void _go(int page) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _pager.jumpToPage(page);
-    } else {
-      _pager.animateToPage(page,
-          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-    }
-  }
-
   String _categoryLabel(String key) =>
       Categories.CATEGORIES.firstWhere((c) => c['key'] == key,
           orElse: () => {'label': key})['label']!;
 
-  Widget _amount(String label, int minor, Color color) {
-    final theme = Theme.of(context).textTheme;
+  Widget _amount(String label, int minor, Color color,
+      {bool prominent = false}) {
+    final type = _ReviewTypography(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: theme.bodyMedium),
-          const SizedBox(height: 4),
+          Text(label, style: type.label),
+          const SizedBox(height: 6),
           DualCurrencyTotal(
             lcyMinor: minor,
             obscureAmount: !widget.showAmounts,
             textAlign: TextAlign.start,
-            primaryStyle: theme.headlineSmall!.copyWith(color: color),
+            primaryStyle: type.amount.copyWith(
+              color: color,
+              fontSize: prominent ? 36 : 28,
+            ),
+            secondaryStyle: type.caption.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _transaction(String label, Transaction t, Color color) => Column(
+  Widget _transaction(String label, Transaction t, Color color) {
+    final type = _ReviewTypography(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _amount(label, t.reportAmountMinor, color),
           Text(
-              '${DateFormat.MMMd().format(t.date)} · ${_categoryLabel(t.category)}'),
-          if (t.description.trim().isNotEmpty) Text(t.description),
+              '${DateFormat.MMMd().format(t.date)} · ${_categoryLabel(t.category)}',
+              style: type.caption),
+          if (t.description.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(t.description, style: type.body),
+          ],
         ],
-      );
+      ),
+    );
+  }
 
   Widget _slide(String title, String subtitle, List<Widget> content) {
-    final p = AppPalette.of(context);
+    final type = _ReviewTypography(context);
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(title,
-                style: Theme.of(context)
-                    .textTheme
-                    .displaySmall!
-                    .copyWith(color: p.mint)),
-          ),
-          const SizedBox(height: 10),
-          Text(subtitle, style: Theme.of(context).textTheme.bodyLarge),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              gradient: p.settingsHeroGradient,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: p.border),
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+      child: DefaultTextStyle.merge(
+        style: type.body,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(title, style: type.heading),
             ),
-            child: Column(
+            const SizedBox(height: 12),
+            Text(subtitle, style: type.subtitle),
+            const SizedBox(height: 28),
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: content,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -321,30 +341,45 @@ class _ReviewStoryState extends State<_ReviewStory> {
   Widget build(BuildContext context) {
     final s = widget.summary;
     final p = AppPalette.of(context);
+    final type = _ReviewTypography(context);
     final cutoff = s.isPartial
         ? 'Your year so far · through ${DateFormat.yMMMd().format(s.asOf)}'
         : 'January 1 – December 31, ${s.year}';
     final pages = <Widget>[
       _slide('Your ${s.year}', cutoff, [
-        Icon(Icons.auto_awesome_outlined, size: 64, color: p.mint),
-        const SizedBox(height: 20),
-        Text('${s.transactionCount} recorded transactions',
-            style: Theme.of(context).textTheme.headlineMedium),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Icon(Icons.auto_awesome_outlined, size: 40, color: p.mint),
+        ),
+        const SizedBox(height: 24),
+        MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${s.transactionCount}', style: type.statistic),
+              const SizedBox(height: 4),
+              Text('recorded transactions', style: type.label),
+            ],
+          ),
+        ),
         const SizedBox(height: 12),
         Text(
             'Across ${s.activeMonths} ${s.activeMonths == 1 ? 'month' : 'months'} with activity.'),
         const SizedBox(height: 24),
-        const Text('A look back at the money you recorded in Balanced.'),
+        Text('A look back at the money you recorded in Balanced.',
+            style: type.subtitle),
       ]),
       _slide('The big picture', 'Income, expenses, and the difference.', [
         _amount('Income', s.incomeMinor, p.mint),
         _amount('Expenses', s.expenseMinor, p.coral),
         const Divider(),
         _amount('Income minus expenses', s.netMinor,
-            s.netMinor < 0 ? p.coral : p.mint),
+            s.netMinor < 0 ? p.coral : p.mint,
+            prominent: true),
         const SizedBox(height: 12),
-        const Text(
-            'Matched repayments are excluded from these totals, just as in Insights.'),
+        Text(
+            'Matched repayments are excluded from these totals, just as in Insights.',
+            style: type.caption),
       ]),
       if (s.categories.isNotEmpty)
         _slide('Where it went', 'Your top spending categories.', [
@@ -352,7 +387,8 @@ class _ReviewStoryState extends State<_ReviewStory> {
             _amount(_categoryLabel(category.key), category.value, p.coral),
             if (widget.showAmounts) ...[
               Text(
-                  '${(category.value / s.expenseMinor * 100).toStringAsFixed(1)}% of recorded expenses'),
+                  '${(category.value / s.expenseMinor * 100).toStringAsFixed(1)}% of recorded expenses',
+                  style: type.caption),
               const SizedBox(height: 6),
               LinearProgressIndicator(
                 value: category.value / s.expenseMinor,
@@ -386,79 +422,70 @@ class _ReviewStoryState extends State<_ReviewStory> {
       _slide('That was your ${s.year}', 'Your records tell your story.', [
         Text(
             '${s.transactionCount} transactions · ${s.activeMonths} active months',
-            style: Theme.of(context).textTheme.titleLarge),
+            style: type.label),
+        const SizedBox(height: 12),
         _amount('Income minus expenses', s.netMinor,
-            s.netMinor < 0 ? p.coral : p.mint),
+            s.netMinor < 0 ? p.coral : p.mint,
+            prominent: true),
         const SizedBox(height: 16),
         Text(s.isPartial
             ? 'There is more of the year to come. Your review updates as you record it.'
             : 'You can revisit this review anytime from Insights.'),
         const SizedBox(height: 12),
-        const Text('Based on your current recorded transactions.'),
+        Text('Based on your current recorded transactions.',
+            style: type.caption),
       ]),
     ];
-    final last = _page == pages.length - 1;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Semantics(
-            liveRegion: true,
-            label: 'Page ${_page + 1} of ${pages.length}',
-            child: ExcludeSemantics(
-              child: Column(
-                children: [
-                  LinearProgressIndicator(
-                    value: (_page + 1) / pages.length,
-                    color: p.mint,
-                    backgroundColor: p.surfaceElevated,
-                  ),
-                  const SizedBox(height: 8),
-                  Text('${_page + 1} / ${pages.length}'),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: PageView(
-            controller: _pager,
-            onPageChanged: (page) {
-              AppHaptics.selection();
-              setState(() => _page = page);
-            },
-            children: pages,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Wrap(
-            spacing: 12,
-            alignment: WrapAlignment.center,
-            children: [
-              if (_page > 0)
-                TextButton(
-                    onPressed: () => _go(_page - 1), child: const Text('Back')),
-              if (last)
-                TextButton(
-                    onPressed: () => _go(0), child: const Text('Replay')),
-              FilledButton(
-                onPressed: () {
-                  if (last) {
-                    AppHaptics.light();
-                    Navigator.of(context).pop();
-                  } else {
-                    _go(_page + 1);
-                  }
-                },
-                child: Text(last ? 'Done' : 'Next'),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
+    return YearInReviewPlayer(slides: pages, header: widget.header);
   }
+}
+
+/// Local story hierarchy that retains the user's selected font family.
+class _ReviewTypography {
+  _ReviewTypography(BuildContext context)
+      : _text = Theme.of(context).textTheme,
+        _palette = AppPalette.of(context);
+
+  final TextTheme _text;
+  final AppPalette _palette;
+
+  TextStyle get heading => _text.displayLarge!.copyWith(
+        color: _palette.mint,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.8,
+        height: 1.12,
+      );
+
+  TextStyle get amount => _text.headlineLarge!.copyWith(
+        letterSpacing: -0.5,
+        height: 1.18,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
+  TextStyle get statistic => amount.copyWith(
+        fontSize: 56,
+        color: _palette.mint,
+        letterSpacing: -1.2,
+        height: 1.05,
+      );
+
+  TextStyle get label => _text.titleSmall!.copyWith(
+        color: _palette.textSecondary,
+        letterSpacing: 0.1,
+        height: 1.4,
+      );
+
+  TextStyle get body => _text.bodyLarge!.copyWith(
+        color: _palette.textPrimary,
+        height: 1.5,
+      );
+
+  TextStyle get subtitle => body.copyWith(color: _palette.textSecondary);
+
+  TextStyle get caption => _text.bodySmall!.copyWith(
+        color: _palette.textSecondary,
+        height: 1.5,
+      );
 }
 
 class _ReviewMonthChart extends StatelessWidget {
@@ -470,6 +497,7 @@ class _ReviewMonthChart extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!showAmounts) return const Text('Monthly amounts are hidden.');
     final p = AppPalette.of(context);
+    final type = _ReviewTypography(context);
     final currency = Get.find<CurrencyController>();
     final maxMonth = summary.months.fold<int>(
         1, (v, m) => math.max(v, math.max(m.incomeMinor, m.expenseMinor)));
@@ -480,14 +508,15 @@ class _ReviewMonthChart extends StatelessWidget {
         children: [
           Wrap(
             spacing: 18,
+            runSpacing: 6,
             children: [
-              Text('Income', style: TextStyle(color: p.mint)),
-              Text('Expenses', style: TextStyle(color: p.coral)),
+              Text('Income', style: type.label.copyWith(color: p.mint)),
+              Text('Expenses', style: type.label.copyWith(color: p.coral)),
             ],
           ),
           const SizedBox(height: 8),
           Text('Scale: 0 – ${formatMinorUnits(maxMonth, code)}',
-              style: Theme.of(context).textTheme.bodySmall),
+              style: type.caption),
           const SizedBox(height: 16),
           for (final month in summary.months)
             Builder(builder: (context) {
@@ -505,9 +534,12 @@ class _ReviewMonthChart extends StatelessWidget {
                       child: Row(
                         children: [
                           SizedBox(
-                            width: 54,
+                            width: MediaQuery.textScalerOf(context).scale(48),
                             child: Text(DateFormat.MMM().format(date),
-                                style: Theme.of(context).textTheme.bodySmall),
+                                style: type.caption.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
+                                )),
                           ),
                           Expanded(
                             child: Column(
@@ -536,8 +568,7 @@ class _ReviewMonthChart extends StatelessWidget {
               );
             }),
           const SizedBox(height: 12),
-          Text('Press and hold a month for amounts.',
-              style: Theme.of(context).textTheme.bodySmall),
+          Text('Press and hold a month for amounts.', style: type.caption),
         ],
       );
     });

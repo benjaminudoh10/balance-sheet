@@ -2,6 +2,7 @@ class AppConstants {
   /// Seasonal Year in Review banner: December 18 through January 14 inclusive.
   static const int yearInReviewStartDay = 18;
   static const int yearInReviewEndDay = 14;
+  static const Duration yearInReviewSlideDuration = Duration(seconds: 8);
 
   /// Legacy plaintext PIN — removed when migrating to [USER_PIN_HASH_KEY].
   static const USER_PIN_KEY = "user_pin";
