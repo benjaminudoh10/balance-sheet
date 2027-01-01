@@ -267,47 +267,42 @@ class _ReviewStoryState extends State<_ReviewStory> {
   Widget _amount(String label, int minor, Color color,
       {bool prominent = false}) {
     final type = _ReviewTypography(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: type.label),
-          const SizedBox(height: 6),
-          DualCurrencyTotal(
-            lcyMinor: minor,
-            obscureAmount: !widget.showAmounts,
-            textAlign: TextAlign.start,
-            primaryStyle: type.amount.copyWith(
-              color: color,
-              fontSize: prominent ? 36 : 28,
-            ),
-            secondaryStyle: type.caption.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: type.label),
+        const SizedBox(height: 6),
+        DualCurrencyTotal(
+          lcyMinor: minor,
+          obscureAmount: !widget.showAmounts,
+          textAlign: TextAlign.start,
+          primaryStyle: type.amount.copyWith(
+            color: color,
+            fontSize: prominent ? 36 : 28,
           ),
-        ],
-      ),
+          secondaryStyle: type.caption.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 
   Widget _transaction(String label, Transaction t, Color color) {
     final type = _ReviewTypography(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _amount(label, t.reportAmountMinor, color),
-          Text(
-              '${DateFormat.MMMd().format(t.date)} · ${_categoryLabel(t.category)}',
-              style: type.caption),
-          if (t.description.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(t.description, style: type.body),
-          ],
+    return _ReviewCard(
+      accent: color,
+      children: [
+        _amount(label, t.reportAmountMinor, color),
+        const SizedBox(height: 12),
+        Text(
+            '${DateFormat.MMMd().format(t.date)} · ${_categoryLabel(t.category)}',
+            style: type.caption),
+        if (t.description.trim().isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(t.description, style: type.body),
         ],
-      ),
+      ],
     );
   }
 
@@ -358,24 +353,33 @@ class _ReviewStoryState extends State<_ReviewStory> {
           'Your ${s.year}',
           cutoff,
           [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Icon(Icons.auto_awesome_outlined, size: 40, color: p.mint),
+            _ReviewCard(
+              accent: p.mint,
+              children: [
+                Align(
+                  alignment: Alignment.center,
+                  child: Icon(Icons.auto_awesome_outlined,
+                      size: 40, color: p.mint),
+                ),
+                const SizedBox(height: 24),
+                MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Text('${s.transactionCount}',
+                          style: type.statistic, textAlign: TextAlign.center),
+                      const SizedBox(height: 4),
+                      Text('recorded transactions',
+                          style: type.label, textAlign: TextAlign.center),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                    'Across ${s.activeMonths} ${s.activeMonths == 1 ? 'month' : 'months'} with activity.',
+                    textAlign: TextAlign.center),
+              ],
             ),
-            const SizedBox(height: 24),
-            MergeSemantics(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${s.transactionCount}', style: type.statistic),
-                  const SizedBox(height: 4),
-                  Text('recorded transactions', style: type.label),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-                'Across ${s.activeMonths} ${s.activeMonths == 1 ? 'month' : 'months'} with activity.'),
             const SizedBox(height: 24),
             Text('A look back at the money you recorded in Balanced.',
                 style: type.subtitle),
@@ -385,13 +389,21 @@ class _ReviewStoryState extends State<_ReviewStory> {
           'The big picture',
           'Income, expenses, and the difference.',
           [
-            _amount('Income', s.incomeMinor, p.mint),
-            _amount('Expenses', s.expenseMinor, p.coral),
-            const Divider(),
-            _amount('Income minus expenses', s.netMinor,
-                s.netMinor < 0 ? p.coral : p.mint,
-                prominent: true),
-            const SizedBox(height: 12),
+            _ReviewCard(children: [
+              _amount('Income', s.incomeMinor, p.mint),
+              Divider(height: 28, color: p.border),
+              _amount('Expenses', s.expenseMinor, p.coral),
+            ]),
+            const SizedBox(height: 14),
+            _ReviewCard(
+              accent: s.netMinor < 0 ? p.coral : p.mint,
+              children: [
+                _amount('Income minus expenses', s.netMinor,
+                    s.netMinor < 0 ? p.coral : p.mint,
+                    prominent: true),
+              ],
+            ),
+            const SizedBox(height: 16),
             Text(
                 'Matched repayments are excluded from these totals, just as in Insights.',
                 style: type.caption),
@@ -402,22 +414,30 @@ class _ReviewStoryState extends State<_ReviewStory> {
             'Where it went',
             'Your top spending categories.',
             [
-              for (final category in s.categories.take(5)) ...[
-                _amount(_categoryLabel(category.key), category.value, p.coral),
-                if (widget.showAmounts) ...[
-                  Text(
-                      '${(category.value / s.expenseMinor * 100).toStringAsFixed(1)}% of recorded expenses',
-                      style: type.caption),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(
-                    value: category.value / s.expenseMinor,
-                    color: p.coral,
-                    backgroundColor: p.surfaceElevated,
-                    semanticsLabel: '${_categoryLabel(category.key)} share',
-                  ),
+              _ReviewCard(children: [
+                for (var index = 0;
+                    index < math.min(5, s.categories.length);
+                    index++) ...[
+                  if (index > 0) Divider(height: 28, color: p.border),
+                  _amount(_categoryLabel(s.categories[index].key),
+                      s.categories[index].value, p.coral),
+                  if (widget.showAmounts) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                        '${(s.categories[index].value / s.expenseMinor * 100).toStringAsFixed(1)}% of recorded expenses',
+                        style: type.caption),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: s.categories[index].value / s.expenseMinor,
+                      color: p.coral,
+                      backgroundColor: p.surfaceElevated,
+                      borderRadius: BorderRadius.circular(4),
+                      semanticsLabel:
+                          '${_categoryLabel(s.categories[index].key)} share',
+                    ),
+                  ],
                 ],
-                const SizedBox(height: 14),
-              ],
+              ]),
             ],
             backdrop: 2),
       if (s.hasFinancialActivity)
@@ -433,18 +453,22 @@ class _ReviewStoryState extends State<_ReviewStory> {
             'Standout moments',
             'A few entries that shaped the year.',
             [
-              if (s.largestIncome != null)
+              if (s.largestIncome != null) ...[
                 _transaction('Largest income', s.largestIncome!, p.mint),
-              if (s.largestExpense != null)
-                _transaction('Largest expense', s.largestExpense!, p.coral),
-              if (s.highestNetMonth != null) ...[
-                const Divider(),
-                _amount(
-                  '${DateFormat.MMMM().format(DateTime(s.year, s.highestNetMonth!.month))} · highest positive net',
-                  s.highestNetMonth!.netMinor,
-                  p.mint,
-                ),
+                const SizedBox(height: 14),
               ],
+              if (s.largestExpense != null) ...[
+                _transaction('Largest expense', s.largestExpense!, p.coral),
+                const SizedBox(height: 14),
+              ],
+              if (s.highestNetMonth != null)
+                _ReviewCard(accent: p.mint, children: [
+                  _amount(
+                    '${monthName(s.highestNetMonth!.month)} · highest positive net',
+                    s.highestNetMonth!.netMinor,
+                    p.mint,
+                  ),
+                ]),
             ],
             backdrop: 4),
       _slide(
@@ -468,26 +492,32 @@ class _ReviewStoryState extends State<_ReviewStory> {
             _ReviewActivityCalendar(summary: s),
             const SizedBox(height: 28),
             if (busiest != null) ...[
-              Text('Busiest recorded month', style: type.label),
-              const SizedBox(height: 6),
-              Text(monthName(busiest.month),
-                  style: type.amount.copyWith(color: p.mint)),
-              Text(
-                  '${busiest.transactionCount} recorded ${busiest.transactionCount == 1 ? 'transaction' : 'transactions'}',
-                  style: type.caption),
-              const SizedBox(height: 24),
+              _ReviewCard(children: [
+                Text('Busiest recorded month', style: type.label),
+                const SizedBox(height: 6),
+                Text(monthName(busiest.month),
+                    style: type.amount.copyWith(color: p.mint)),
+                const SizedBox(height: 4),
+                Text(
+                    '${busiest.transactionCount} recorded ${busiest.transactionCount == 1 ? 'transaction' : 'transactions'}',
+                    style: type.caption),
+              ]),
+              const SizedBox(height: 14),
             ],
             if (run != null) ...[
-              Text('Longest run of active months', style: type.label),
-              const SizedBox(height: 6),
-              Text('${run.length} ${run.length == 1 ? 'month' : 'months'}',
-                  style: type.amount.copyWith(color: p.mint)),
-              Text(
-                  run.length == 1
-                      ? monthName(run.startMonth)
-                      : '${monthName(run.startMonth)} – ${monthName(run.endMonth)}',
-                  style: type.caption),
-              const SizedBox(height: 24),
+              _ReviewCard(children: [
+                Text('Longest run of active months', style: type.label),
+                const SizedBox(height: 6),
+                Text('${run.length} ${run.length == 1 ? 'month' : 'months'}',
+                    style: type.amount.copyWith(color: p.mint)),
+                const SizedBox(height: 4),
+                Text(
+                    run.length == 1
+                        ? monthName(run.startMonth)
+                        : '${monthName(run.startMonth)} – ${monthName(run.endMonth)}',
+                    style: type.caption),
+              ]),
+              const SizedBox(height: 16),
             ],
             Text(
                 'Based on recorded entries, including matched repayments. '
@@ -499,13 +529,18 @@ class _ReviewStoryState extends State<_ReviewStory> {
           'That was your ${s.year}',
           'Your records tell your story.',
           [
-            Text(
-                '${s.transactionCount} transactions · ${s.activeMonths} active months',
-                style: type.label),
-            const SizedBox(height: 12),
-            _amount('Income minus expenses', s.netMinor,
-                s.netMinor < 0 ? p.coral : p.mint,
-                prominent: true),
+            _ReviewCard(
+              accent: s.netMinor < 0 ? p.coral : p.mint,
+              children: [
+                Text(
+                    '${s.transactionCount} transactions · ${s.activeMonths} active months',
+                    style: type.label),
+                Divider(height: 28, color: p.border),
+                _amount('Income minus expenses', s.netMinor,
+                    s.netMinor < 0 ? p.coral : p.mint,
+                    prominent: true),
+              ],
+            ),
             const SizedBox(height: 16),
             Text(s.isPartial
                 ? 'There is more of the year to come. Your review updates as you record it.'
@@ -517,6 +552,41 @@ class _ReviewStoryState extends State<_ReviewStory> {
           backdrop: 5),
     ];
     return YearInReviewPlayer(slides: pages, header: widget.header);
+  }
+}
+
+/// A translucent fill lets decoration show through without dimming the content.
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard({required this.children, this.accent});
+
+  final List<Widget> children;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final fill =
+        accent == null ? p.surface : Color.lerp(p.surface, accent, 0.06)!;
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      color: fill.withValues(alpha: 0.8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(
+          color: accent == null ? p.border : Color.lerp(p.border, accent, 0.3)!,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      ),
+    );
   }
 }
 
