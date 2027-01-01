@@ -11,6 +11,7 @@ import 'package:balance_sheet/controllers/security_controller.dart';
 import 'package:balance_sheet/controllers/investment_controller.dart';
 import 'package:balance_sheet/controllers/tag_controller.dart';
 import 'package:balance_sheet/controllers/transaction_controller.dart';
+import 'package:balance_sheet/controllers/year_in_review_controller.dart';
 import 'package:balance_sheet/database/db.dart';
 import 'package:balance_sheet/database/transaction_link_operations.dart'
     as transaction_links;
@@ -878,6 +879,9 @@ class BackupService {
     final TransactionController tx = Get.find<TransactionController>();
     await tx.loadHomeScreenData();
     tx.resetFieldValues();
+    if (Get.isRegistered<YearInReviewController>()) {
+      await Get.find<YearInReviewController>().refreshData();
+    }
 
     emit('Refreshing contacts…');
     final ContactController contacts = Get.find<ContactController>();

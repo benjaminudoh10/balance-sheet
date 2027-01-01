@@ -10,6 +10,7 @@ import 'package:balance_sheet/controllers/security_controller.dart';
 import 'package:balance_sheet/controllers/summary_amounts_privacy_controller.dart';
 import 'package:balance_sheet/controllers/tag_controller.dart';
 import 'package:balance_sheet/controllers/transaction_controller.dart';
+import 'package:balance_sheet/controllers/year_in_review_controller.dart';
 import 'package:balance_sheet/screens/lock_screen.dart';
 import 'package:balance_sheet/screens/splash.dart';
 import 'package:balance_sheet/theme/app_palette.dart';
@@ -52,6 +53,7 @@ void main() async {
   Get.put(BudgetController());
   Get.put(InvestmentController());
   Get.put(InsightsController());
+  Get.put(YearInReviewController());
   Get.config(
     // enableLog: true,
     // defaultPopGesture: true,

@@ -252,6 +252,39 @@ Future<List<Transaction>> getAllTransactions(
   return results;
 }
 
+/// Review data needs reporting amounts, but not per-record tag lookups.
+Future<List<Transaction>> getYearInReviewTransactions(
+    int year, DateTime now) async {
+  final dbClient = await AppDb().db;
+  final rows = await dbClient.query(
+    DBConstants.TRANSACTION_REPORTING,
+    where: 'deletedAt IS NULL AND date >= ? AND date < ? AND date <= ?',
+    whereArgs: [
+      DateTime(year).millisecondsSinceEpoch,
+      DateTime(year + 1).millisecondsSinceEpoch,
+      now.millisecondsSinceEpoch,
+    ],
+    orderBy: 'date ASC, id ASC',
+  );
+  return rows.map(Transaction.fromJson).toList();
+}
+
+/// Read only distinct local years; opening Home never loads a year's records.
+Future<List<int>> getYearInReviewYears(DateTime now) async {
+  final dbClient = await AppDb().db;
+  final rows = await dbClient.rawQuery('''
+    SELECT DISTINCT CAST(strftime('%Y', date / 1000, 'unixepoch', 'localtime')
+      AS INTEGER) AS year
+    FROM ${DBConstants.TRANSACTION}
+    WHERE deletedAt IS NULL AND date <= ?
+    ORDER BY year DESC
+  ''', [now.millisecondsSinceEpoch]);
+  return [
+    for (final row in rows)
+      if (row['year'] is int) row['year'] as int
+  ];
+}
+
 Future<int> getBalances() async {
   var dbClient = await AppDb().db;
   final totalExpenses = await dbClient.rawQuery(

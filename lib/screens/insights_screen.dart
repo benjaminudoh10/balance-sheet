@@ -13,6 +13,7 @@ import 'package:balance_sheet/theme/app_palette.dart';
 import 'package:balance_sheet/utils.dart';
 import 'package:balance_sheet/widgets/dual_currency_total.dart';
 import 'package:balance_sheet/widgets/midnight_grid_painter.dart';
+import 'package:balance_sheet/widgets/year_in_review_entry.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:balance_sheet/utils/app_snack.dart';
@@ -203,6 +204,7 @@ class _InsightsViewState extends State<InsightsView> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              const YearInReviewEntry(),
                               _ExpenseHeroCard(controller: _controller),
                               const SizedBox(height: 18),
                               _CategoryBarsPanel(controller: _controller),
